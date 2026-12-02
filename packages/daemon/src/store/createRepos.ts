@@ -1,8 +1,11 @@
 import { openDatabase } from "./db.js";
+import { createMessageRepo } from "./messageRepo.js";
 import { createProjectRepo } from "./projectRepo.js";
 import { createRunRepo } from "./runRepo.js";
+import { createSessionRepo } from "./sessionRepo.js";
 import { createStatsRepo } from "./statsRepo.js";
 import { createTaskRepo } from "./taskRepo.js";
+import { createTurnRepo } from "./turnRepo.js";
 import type { Repos } from "./types.js";
 import { createWorkerRepo } from "./workerRepo.js";
 
@@ -38,6 +41,9 @@ export function createRepos(filePath: string, backupDir?: string): Repos {
     runs: createRunRepo(db),
     stats: createStatsRepo(db),
     tasks: createTaskRepo(db),
+    sessions: createSessionRepo(db),
+    turns: createTurnRepo(db),
+    messages: createMessageRepo(db),
     transaction,
     close(): void {
       db.close();

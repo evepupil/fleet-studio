@@ -193,6 +193,75 @@ const MIGRATIONS: readonly Migration[] = [
     );
     `,
   },
+  // 版本 4（2026-12-02，第四版）：会话名册、轮次、消息三张表（docs/模块设计/服务层-会话与消息.md）。
+  // 名字只在没移出名册的会话之间唯一，用部分唯一索引表达；会话和消息都不随项目级联删除，
+  // 过期清理删项目时要跳过还有会话的项目。
+  {
+    sql: `
+    CREATE TABLE sessions (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      role TEXT NOT NULL,
+      description TEXT NOT NULL,
+      group_name TEXT NOT NULL,
+      project_key TEXT NOT NULL REFERENCES projects(key),
+      agent TEXT NOT NULL,
+      agent_ref TEXT,
+      cwd TEXT NOT NULL,
+      model TEXT,
+      agent_env_json TEXT NOT NULL,
+      extra_args_json TEXT NOT NULL,
+      origin TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      removed_at TEXT,
+      latest_turn_seq INTEGER NOT NULL
+    );
+    CREATE UNIQUE INDEX idx_sessions_active_name ON sessions(name) WHERE removed_at IS NULL;
+    CREATE INDEX idx_sessions_project ON sessions(project_key, group_name);
+    CREATE INDEX idx_sessions_agent_ref ON sessions(agent, agent_ref);
+
+    CREATE TABLE session_turns (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES sessions(id),
+      seq INTEGER NOT NULL,
+      prompt TEXT NOT NULL,
+      status TEXT NOT NULL,
+      started_at TEXT NOT NULL,
+      ended_at TEXT,
+      pid INTEGER,
+      process_image TEXT,
+      spawned_at TEXT,
+      exit_code INTEGER,
+      killed_by TEXT,
+      final_text TEXT,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      cost_usd REAL,
+      error_message TEXT,
+      baseline_steps INTEGER,
+      UNIQUE (session_id, seq)
+    );
+    CREATE INDEX idx_session_turns_status ON session_turns(status);
+
+    CREATE TABLE messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_session_id TEXT REFERENCES sessions(id),
+      to_session_id TEXT NOT NULL REFERENCES sessions(id),
+      content TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      status TEXT NOT NULL,
+      turn_id TEXT,
+      delivered_at TEXT,
+      error TEXT
+    );
+    CREATE INDEX idx_messages_status ON messages(status, id);
+    CREATE INDEX idx_messages_to ON messages(to_session_id, id);
+    CREATE INDEX idx_messages_from ON messages(from_session_id, id);
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.length;

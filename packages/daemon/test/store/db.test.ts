@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { openDatabase, readUserVersion } from "../../src/store/index.js";
+import { LATEST_SCHEMA_VERSION, openDatabase, readUserVersion } from "../../src/store/index.js";
 import { seedVersion2Database } from "./legacyDb.js";
 import { createTempDbPath } from "./tempDb.js";
 
@@ -13,7 +13,7 @@ describe("openDatabase / 升级备份", () => {
     try {
       seedVersion2Database(dbPath);
       const db = openDatabase(dbPath, backupDir);
-      expect(readUserVersion(db)).toBe(3);
+      expect(readUserVersion(db)).toBe(LATEST_SCHEMA_VERSION);
       db.close();
 
       const files = readdirSync(backupDir);
@@ -68,7 +68,7 @@ describe("openDatabase / 升级备份", () => {
       }
 
       const db = openDatabase(dbPath, backupDir);
-      expect(readUserVersion(db)).toBe(3);
+      expect(readUserVersion(db)).toBe(LATEST_SCHEMA_VERSION);
       db.close();
 
       // 本次备份已经写出来了，删不掉的那份还在（下次升级再清）。

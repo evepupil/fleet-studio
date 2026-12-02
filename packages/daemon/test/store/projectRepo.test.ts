@@ -93,3 +93,21 @@ describe("projectRepo", () => {
     }
   });
 });
+
+describe("projectRepo 与会话", () => {
+  it("deleteOrphansCreatedBefore 不删有会话（没有苦工）的项目，仍删真正的孤儿", async () => {
+    const { createRepos } = await import("../../src/store/createRepos.js");
+    const { createSessionRecord } = await import("./sessionFactories.js");
+    const repos = createRepos(":memory:");
+    const old = "2025-01-01T00:00:00.000Z";
+    repos.projects.insert(createProjectRecord({ key: "with-session", createdAt: old }));
+    repos.projects.insert(
+      createProjectRecord({ key: "orphan", path: "C:\\o", name: "o", createdAt: old }),
+    );
+    repos.sessions.insert(createSessionRecord({ id: "s1", name: "a", projectKey: "with-session" }));
+    const removed = repos.projects.deleteOrphansCreatedBefore("2026-01-01T00:00:00.000Z");
+    expect(removed).toBe(1);
+    expect(repos.projects.get("with-session")).not.toBeNull();
+    expect(repos.projects.get("orphan")).toBeNull();
+  });
+});

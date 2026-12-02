@@ -23,7 +23,8 @@ export function createProjectRepo(db: DatabaseSync): ProjectRepo {
   const deleteOrphansStmt = db.prepare(
     `DELETE FROM projects
      WHERE created_at < ?
-       AND key NOT IN (SELECT DISTINCT project_key FROM workers);`,
+       AND key NOT IN (SELECT DISTINCT project_key FROM workers)
+       AND key NOT IN (SELECT DISTINCT project_key FROM sessions);`,
   );
 
   return {

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
+  LATEST_SCHEMA_VERSION,
   migrateFromVersion,
   openDatabase,
   readUserVersion,
@@ -12,10 +13,14 @@ import { seedVersion2Database } from "./legacyDb.js";
 import { createTempDbPath } from "./tempDb.js";
 
 describe("openDatabase / 迁移", () => {
-  it("新库直接升到版本 3 并建好 M5 表和列", () => {
+  it("新库直接升到最新版本，建好 M5 的表和列、第四版的会话表", () => {
     const db = openDatabase(":memory:");
-    expect(readUserVersion(db)).toBe(3);
+    expect(readUserVersion(db)).toBe(LATEST_SCHEMA_VERSION);
+    expect(LATEST_SCHEMA_VERSION).toBe(4);
     expect(() => db.prepare("SELECT * FROM series_colors;").all()).not.toThrow();
+    for (const table of ["sessions", "session_turns", "messages"]) {
+      expect(() => db.prepare(`SELECT * FROM ${table} LIMIT 0;`).all()).not.toThrow();
+    }
     expect(() =>
       db.prepare(`SELECT requested_pool, channel, model_name FROM workers LIMIT 0;`).all(),
     ).not.toThrow();
@@ -36,7 +41,7 @@ describe("openDatabase / 迁移", () => {
     try {
       seedVersion2Database(dbPath);
       const db = openDatabase(dbPath);
-      expect(readUserVersion(db)).toBe(3);
+      expect(readUserVersion(db)).toBe(LATEST_SCHEMA_VERSION);
       expect(db.prepare("PRAGMA foreign_key_check;").all()).toEqual([]);
 
       expect(db.prepare("SELECT * FROM workers WHERE id = ?;").get("w-slash")).toMatchObject({
@@ -83,14 +88,14 @@ describe("openDatabase / 迁移", () => {
 
       const first = new DatabaseSync(dbPath);
       runMigrations(first);
-      expect(readUserVersion(first)).toBe(3);
+      expect(readUserVersion(first)).toBe(LATEST_SCHEMA_VERSION);
       first.close();
 
       // 第二个连接是照着「还是版本 2」这个过期印象来的（模拟拿到锁前库已被别人迁完），
       // 重读版本后应该直接跳过，不能拿旧版本号再跑一遍迁移。
       const second = new DatabaseSync(dbPath);
       expect(() => migrateFromVersion(second, 2)).not.toThrow();
-      expect(readUserVersion(second)).toBe(3);
+      expect(readUserVersion(second)).toBe(LATEST_SCHEMA_VERSION);
       expect(second.prepare("PRAGMA foreign_key_check;").all()).toEqual([]);
       // 数据没被重复迁移弄坏：苦工还是两条，运行还在，模型字段拆分仍然正确。
       expect(second.prepare("SELECT COUNT(*) AS count FROM workers;").get()).toMatchObject({
@@ -111,7 +116,7 @@ describe("openDatabase / 迁移", () => {
     try {
       seedVersion2Database(dbPath, { malformedUsage: true });
       const db = openDatabase(dbPath);
-      expect(readUserVersion(db)).toBe(3);
+      expect(readUserVersion(db)).toBe(LATEST_SCHEMA_VERSION);
       expect(db.prepare("PRAGMA foreign_key_check;").all()).toEqual([]);
 
       expect(db.prepare("SELECT * FROM runs WHERE id = ?;").get("w-slash.1")).toMatchObject({
@@ -158,7 +163,7 @@ describe("openDatabase / 迁移", () => {
       expect(existsSync(nestedPath)).toBe(true);
       first.close();
       const second = openDatabase(nestedPath);
-      expect(readUserVersion(second)).toBe(3);
+      expect(readUserVersion(second)).toBe(LATEST_SCHEMA_VERSION);
       second.close();
     } finally {
       cleanup();

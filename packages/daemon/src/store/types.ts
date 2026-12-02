@@ -1,9 +1,12 @@
 import type {
+  MessageRecord,
   ProjectRecord,
   RunFact,
   RunRecord,
+  SessionRecord,
   TaskSortKey,
   TaskStatusFilter,
+  TurnRecord,
   WorkerFact,
   WorkerRecord,
 } from "@fleet/core";
@@ -19,7 +22,7 @@ export interface ProjectRepo {
   list(): ProjectRecord[];
   /** 自 since 以来有苦工创建的项目所占用的配色位置，用于给新项目挑不撞色的颜色 */
   colorIndicesInUse(since: string): number[];
-  /** 删除没有任何苦工、且创建时间早于 before 的项目，返回删除的个数 */
+  /** 删除没有任何苦工、也没有任何会话、且创建时间早于 before 的项目，返回删除的个数 */
   deleteOrphansCreatedBefore(before: string): number;
 }
 
@@ -98,12 +101,99 @@ export interface StatsRepo {
   seriesColor(kind: "model" | "channel" | "role", name: string, nowIso: string): number;
 }
 
+/** 会话可以修改的字段 */
+export type SessionPatch = Partial<
+  Pick<SessionRecord, "name" | "description" | "agentRef" | "removedAt" | "latestTurnSeq">
+>;
+
+export interface SessionListFilter {
+  projectKey?: string;
+  groupName?: string;
+  /** 连移出名册的也列 */
+  includeRemoved: boolean;
+}
+
+export interface SessionRepo {
+  get(id: string): SessionRecord | null;
+  insert(session: SessionRecord): void;
+  update(id: string, patch: SessionPatch): void;
+  /** 按项目、组、创建时间排序 */
+  list(filter: SessionListFilter): SessionRecord[];
+  /** 全部会话，含移出名册的（找人、认发送者、拼消息里的名字都要用） */
+  listAll(): SessionRecord[];
+}
+
+/** 轮次可以修改的字段 */
+export type TurnPatch = Partial<
+  Pick<
+    TurnRecord,
+    | "status"
+    | "endedAt"
+    | "pid"
+    | "processImage"
+    | "spawnedAt"
+    | "exitCode"
+    | "killedBy"
+    | "finalText"
+    | "usage"
+    | "errorMessage"
+    | "baselineSteps"
+  >
+>;
+
+export interface TurnRepo {
+  get(id: string): TurnRecord | null;
+  insert(turn: TurnRecord): void;
+  update(id: string, patch: TurnPatch): void;
+  /** 状态为 running 的轮次，按开始时间升序 */
+  listRunning(): TurnRecord[];
+  /** 某会话最近的轮次，新的在前 */
+  listBySession(sessionId: string, limit: number): TurnRecord[];
+}
+
+/** 新消息：编号由库生成 */
+export type NewMessage = Omit<MessageRecord, "id">;
+
+export interface MessageQuery {
+  /** 只看发件或收件在这些会话里的；不给就不筛 */
+  involving?: readonly string[];
+  /** 只看这两条会话之间的（两个方向都算） */
+  between?: readonly [string, string];
+  /** 只看编号小于它的 */
+  before?: number;
+  limit: number;
+}
+
+export interface MessageRepo {
+  /** 插入并返回带编号的记录 */
+  insert(message: NewMessage): MessageRecord;
+  get(id: number): MessageRecord | null;
+  /** 排队中的消息，按编号升序 */
+  listQueued(): MessageRecord[];
+  /** 每个会话排着几条 */
+  queuedCounts(): Map<string, number>;
+  /** 只改还排着的；已经记成失败（例如收件会话刚被移出名册）的不会被改回已送达 */
+  markDelivered(ids: readonly number[], turnId: string, at: string): void;
+  markFailed(ids: readonly number[], error: string): void;
+  /** 这一轮没送进去、工具只是暂时不可用：把它带的消息退回排队 */
+  requeue(turnId: string): void;
+  /** 某一轮出错时，把这一轮带进去的消息记成送达失败 */
+  markTurnFailed(turnId: string, error: string): void;
+  /** 发给某会话、还排着的消息全部记成失败（会话移出名册时用） */
+  failQueuedTo(sessionId: string, error: string): void;
+  /** 新的在前 */
+  query(query: MessageQuery): MessageRecord[];
+}
+
 export interface Repos {
   projects: ProjectRepo;
   workers: WorkerRepo;
   runs: RunRepo;
   stats: StatsRepo;
   tasks: TaskRepo;
+  sessions: SessionRepo;
+  turns: TurnRepo;
+  messages: MessageRepo;
   /** 在一个事务里执行，出错整体回滚 */
   transaction<T>(fn: () => T): T;
   close(): void;
