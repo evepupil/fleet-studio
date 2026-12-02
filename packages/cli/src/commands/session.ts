@@ -33,6 +33,7 @@ const NEW_OPTIONS = {
   name: { type: "string" },
   role: { type: "string" },
   group: { type: "string" },
+  workflow: { type: "string" },
   desc: { type: "string" },
   model: { type: "string" },
   cwd: { type: "string" },
@@ -42,17 +43,19 @@ const NEW_OPTIONS = {
   "prompt-file": { type: "string" },
 } as const;
 
-const NEW_HELP = `用法：fleet session new --agent <agent> [选项] [第一句话]
-在指定的 agent 里新建一条会话：起好名字、登记进名册，把开场那段话（它叫什么、编号、
-查名册和发消息怎么写）和你给的第一句话一起送进去。
+const NEW_HELP = `用法：fleet session new [选项] [第一句话]
+在 agent 里新建一条会话：起好名字、登记进名册，把开场那段话（它叫什么、角色的职责、
+组的工作流、同组有谁、查名册和发消息怎么写）和你给的第一句话一起送进去。
+往已有的组里加人时沿用组的工作流。
 
 agent：claude-code（Claude Code 命令行）、antigravity-desktop（反重力桌面端，要开着）
 
 选项：
-  --agent <agent>     必填
+  --agent <agent>     不写就用角色文件里的默认，再没有就是 claude-code
   --name <名字>        默认「角色-组名」
   --role <角色>        例如 开发
   --group <组名>       例如 视频
+  --workflow <工作流>   新组照哪份工作流（fleet group roles 列出可用的）；已有的组沿用自己的
   --desc <一句说明>
   --model <模型>       例如 haiku；反重力桌面端可以写 flash_lite、flash、pro
   --cwd <目录>         会话的工作目录，默认当前目录
@@ -118,9 +121,6 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
     deps.io.stdout(NEW_HELP);
     return EXIT_CODE.ok;
   }
-  if (values.agent === undefined) {
-    throw new CliUsageError("请用 --agent 指定在哪个 agent 里建");
-  }
   const hasFirst = positionals.length > 0 || values["prompt-file"] !== undefined;
   const firstMessage = hasFirst
     ? await readPromptBody({ positionals, promptFile: values["prompt-file"] }, deps.stdin)
@@ -142,6 +142,7 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
       name: values.name,
       role: values.role,
       groupName: values.group,
+      workflow: values.workflow,
       description: values.desc,
       model: values.model,
       firstMessage,

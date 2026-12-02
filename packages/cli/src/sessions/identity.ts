@@ -3,6 +3,7 @@ import {
   agentMarkerEnvs,
   FLEET_SESSION_ENV,
   findAgent,
+  listAgents,
   type SenderHint,
 } from "@fleet/core";
 import { readEnv } from "../env.js";
@@ -35,17 +36,25 @@ export function collectSenderHint(
   };
 }
 
-/** 建会话时，从发起者环境里取决定存档位置的变量（例如 CLAUDE_CONFIG_DIR），之后每一轮都用它。 */
-export function collectAgentEnv(agentId: string, env: NodeJS.ProcessEnv): Record<string, string> {
-  const spec = findAgent(agentId);
+/**
+ * 建会话时，从发起者环境里取决定存档位置的变量（例如 CLAUDE_CONFIG_DIR），之后每一轮都用它。
+ * 没指定 agent（由角色文件定）时把各家的都带上，服务按最后选定的 agent 只留它自己的。
+ */
+export function collectAgentEnv(
+  agentId: string | undefined,
+  env: NodeJS.ProcessEnv,
+): Record<string, string> {
+  const specs = agentId === undefined ? listAgents() : [findAgent(agentId)];
   const result: Record<string, string> = {};
-  if (spec === null || spec.kind !== "cli") {
-    return result;
-  }
-  for (const name of spec.archiveEnv) {
-    const value = nonEmpty(readEnv(env, name));
-    if (value !== null) {
-      result[name] = value;
+  for (const spec of specs) {
+    if (spec === null || spec.kind !== "cli") {
+      continue;
+    }
+    for (const name of spec.archiveEnv) {
+      const value = nonEmpty(readEnv(env, name));
+      if (value !== null) {
+        result[name] = value;
+      }
     }
   }
   return result;

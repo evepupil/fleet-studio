@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 import { FleetApiError } from "./client.js";
 import { runCancelCommand } from "./commands/cancel.js";
 import { runDaemonCommand } from "./commands/daemon.js";
+import { runGroupCommand } from "./commands/group.js";
 import { runLogCommand } from "./commands/log.js";
 import { runMessagesCommand } from "./commands/messages.js";
 import { runOpenCommand } from "./commands/open.js";
@@ -32,6 +33,7 @@ const GLOBAL_HELP = `用法：fleet [--home <目录>] <子命令> [参数...]
   cancel    取消苦工
   sessions  看名册里有哪些会话
   session   管理名册里的会话（new / show / set / rm / stop / open）
+  group     按工作流一句话建组（new），看有哪些角色和工作流（roles）
   messages  看会话之间的消息记录
   pools     列出模型池
   pool      调整模型池配置（pool set）
@@ -60,6 +62,7 @@ const COMMANDS: Readonly<Record<string, CommandHandler>> = {
   sessions: runSessionsCommand,
   session: runSessionCommand,
   messages: runMessagesCommand,
+  group: runGroupCommand,
 };
 
 /**
