@@ -64,6 +64,46 @@ fleet open                          # 在浏览器里打开看板
 - 退出码：0 成功；1 有苦工失败或被取消；2 等待超时（还有苦工没结束）；3 用法错误或连不上服务。
 - 服务没启动时，任何命令都会自动把它拉起来。
 
+## 会话和组怎么用
+
+几条长期开着的 AI 会话（可以分在不同工具里：Claude Code、Codex、反重力）组成一个组，互相发消息把活干完；你只和负责的那条（通常是设计）说话。
+
+```bash
+# 一句话建组：按「标准」工作流建设计、开发、门禁三条会话，名字是「角色-组名」
+fleet group new 检索改版
+# 指定某个角色用哪个工具、哪个模型
+fleet group new 检索改版 --agent 设计=agy --agent 开发=codex --model 门禁=haiku
+
+# 给设计说第一句话（对方看到的是「[用户] 原话」）
+fleet send --from 用户 设计-检索改版 "检索页要按项目分组显示，你和我把规格定一下"
+
+fleet sessions                          # 当前项目的名册：谁在忙、排着几条消息
+fleet messages --group 检索改版           # 这个组的消息记录
+fleet messages --session 开发-检索改版 --with 门禁-检索改版   # 只看这两条之间的：打回几次、为什么
+fleet session show 开发-检索改版           # 属性、最近几轮、最近的消息
+fleet session open 开发-检索改版           # 在它自己的工具里接着聊的办法
+fleet session stop 开发-检索改版           # 叫停它正在跑的这一轮
+fleet open                               # 看板侧栏「会话」：名册、群聊、每条会话在工具里的完整记录
+```
+
+自己在工具里手动开的会话也能进组。让那条会话自己运行：
+
+```bash
+fleet session register --group 检索改版 --role 评审
+fleet inbox --wait --from <它的编号>      # 开着交互窗口时放后台挂着：有消息就打印并退出，工具会把会话叫起来
+```
+
+- 会话之间发消息：`fleet send <名字或编号> "内容"`。fleet 建的会话和 Claude Code、Codex、反重力里的会话一般认得出是谁发的，认不出时加 `--from`。
+- 角色、工作流、agent 都是文件，加一个、改一个不用动代码：
+
+| 放什么 | 仓库自带 | 自己加或改（数据目录下，同名的盖过仓库的） | 什么时候生效 |
+|---|---|---|---|
+| 角色：一段职责，开头可写默认 agent 和模型 | `roles/sessions/*.md` | `session-roles/*.md` | 下次建会话 |
+| 工作流：一段话，写到的角色就是组里的人 | `roles/workflows/*.md` | `workflows/*.md` | 下次建组 |
+| agent 描述：命令怎么拼、输出怎么读、记录在哪 | `agents/*.json` | `agents/*.json` | 新加的马上；改已有的要 `fleet daemon restart` |
+
+- `config.json` 里的 `sessions`：`maxRunningTurns` 同时最多跑几轮（默认 4）；`agents.<agent>.command` 换可执行文件，`agents.<agent>.extraArgs` 每一轮额外加的参数（例如压低 Codex 的思考档）。
+
 ## 配置与数据
 
 默认数据目录 `%USERPROFILE%\.fleet-studio\`（环境变量 `FLEET_HOME` 可改）：
@@ -72,11 +112,14 @@ fleet open                          # 在浏览器里打开看板
 |---|---|
 | `config.json` | 模型池（容量、单项目上限、模型）、角色、默认值、端口；改完自动生效 |
 | `daemon.json` | 服务的进程号、端口和本机令牌，命令行靠它找到服务 |
-| `fleet.db` | 项目、苦工、运行记录 |
+| `fleet.db` | 项目、苦工、运行记录；会话名册、轮次、消息 |
 | `runs/<运行编号>/` | 苦工的原始输出和解析出的时间线 |
+| `sessions/<轮次编号>/` | 命令行类会话每一轮的输出 |
+| `session-roles/`、`workflows/`、`agents/` | 自己加的角色、工作流、agent 描述（见上一节） |
+| `db-backups/` | 升级迁移数据库前自动留的备份（最近 10 份） |
 | `daemon.log` | 服务日志 |
 
-看板地址默认 `http://127.0.0.1:4870`，只监听本机。
+看板地址默认 `http://127.0.0.1:4870`，只监听本机。把平时用的 fleet 换成新版的步骤见 [常驻服务换新版](docs/运维/常驻服务换新版.md)。
 
 ## 开发
 

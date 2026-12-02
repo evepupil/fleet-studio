@@ -184,3 +184,4 @@
 | 2026-12-02 | 第四版（M8）：新增 `fleet sessions`、`fleet session`、`fleet messages`，`fleet send` 能给会话发消息，`--home` 可以写在子命令前面 |
 | 2026-12-02 | M9：新增 `fleet group new`、`fleet group roles`；`fleet session new` 的 `--agent` 可选、加 `--workflow` |
 | 2026-12-02 | M11：新增 `fleet session register`、`fleet inbox`；身份变量改从服务取 |
+| 2026-12-02 | README 加「会话和组怎么用」；本机常驻服务换新版的步骤和演练结果写在 [常驻服务换新版](../运维/常驻服务换新版.md) |
