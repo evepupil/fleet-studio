@@ -4,6 +4,7 @@ import { FleetApiError } from "./client.js";
 import { runCancelCommand } from "./commands/cancel.js";
 import { runDaemonCommand } from "./commands/daemon.js";
 import { runLogCommand } from "./commands/log.js";
+import { runMessagesCommand } from "./commands/messages.js";
 import { runOpenCommand } from "./commands/open.js";
 import { runPoolCommand } from "./commands/pool.js";
 import { runPoolsCommand } from "./commands/pools.js";
@@ -11,13 +12,15 @@ import { runPsCommand } from "./commands/ps.js";
 import { runRolesCommand } from "./commands/roles.js";
 import { runRunCommand } from "./commands/run.js";
 import { runSendCommand } from "./commands/send.js";
+import { runSessionCommand } from "./commands/session.js";
+import { runSessionsCommand } from "./commands/sessions.js";
 import { runShowCommand } from "./commands/show.js";
 import { runWaitCommand } from "./commands/wait.js";
 import type { CommandDeps } from "./context.js";
 import { CliConnectionError, CliUsageError, EXIT_CODE, type ExitCode } from "./errors.js";
 import { type CliIo, createProcessIo } from "./io.js";
 
-const GLOBAL_HELP = `用法：fleet <子命令> [参数...]
+const GLOBAL_HELP = `用法：fleet [--home <目录>] <子命令> [参数...]
 
 子命令：
   run       派一个苦工
@@ -25,15 +28,19 @@ const GLOBAL_HELP = `用法：fleet <子命令> [参数...]
   ps        列出苦工
   show      看一个苦工的详情
   log       看一个苦工的时间线
-  send      续接一个苦工
+  send      给会话发消息，或续接一个苦工
   cancel    取消苦工
+  sessions  看名册里有哪些会话
+  session   管理名册里的会话（new / show / set / rm / stop / open）
+  messages  看会话之间的消息记录
   pools     列出模型池
   pool      调整模型池配置（pool set）
   roles     列出角色
   daemon    管理本机服务（start / stop / status / restart）
   open      打开看板
 
-每个子命令都支持 --help 查看详细用法，--json 原样输出接口返回的 JSON。`;
+每个子命令都支持 --help 查看详细用法，--json 原样输出接口返回的 JSON。
+--home 写在子命令前面时对整条命令生效，和写在后面一样。`;
 
 type CommandHandler = (argv: readonly string[], deps: CommandDeps) => Promise<number>;
 
@@ -50,6 +57,9 @@ const COMMANDS: Readonly<Record<string, CommandHandler>> = {
   roles: runRolesCommand,
   daemon: runDaemonCommand,
   open: runOpenCommand,
+  sessions: runSessionsCommand,
+  session: runSessionCommand,
+  messages: runMessagesCommand,
 };
 
 /**
@@ -82,7 +92,7 @@ export async function runFleetCli(
   argv: readonly string[],
   overrides: Partial<CommandDeps> = {},
 ): Promise<number> {
-  const deps: CommandDeps = {
+  let deps: CommandDeps = {
     io: overrides.io ?? createProcessIo(),
     env: overrides.env ?? process.env,
     cwd: overrides.cwd ?? process.cwd(),
@@ -90,7 +100,19 @@ export async function runFleetCli(
     now: overrides.now ?? (() => new Date()),
   };
 
-  const [command, ...rest] = argv;
+  // 全局的 --home 写在子命令前面（会话开场那段话里给出的命令就是这样写的）：
+  // 转成环境变量 FLEET_HOME，子命令照常按「--home > FLEET_HOME > 默认目录」解析。
+  let args = argv;
+  if (args[0] === "--home") {
+    const home = args[1];
+    if (home === undefined) {
+      deps.io.stderr("用法错误：--home 后面要跟目录");
+      return EXIT_CODE.usage;
+    }
+    deps = { ...deps, env: { ...deps.env, FLEET_HOME: home } };
+    args = args.slice(2);
+  }
+  const [command, ...rest] = args;
 
   if (command === "--help" || command === "help") {
     deps.io.stdout(GLOBAL_HELP);

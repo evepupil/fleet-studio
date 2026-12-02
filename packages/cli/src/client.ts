@@ -94,10 +94,12 @@ export interface FleetClient {
   patchJson<T>(path: string, body: unknown, options?: RequestOptions): Promise<T>;
   /** 带令牌但没有请求体的 POST（取消、关停）。 */
   postEmpty<T>(path: string, options?: RequestOptions): Promise<T>;
+  /** 带令牌的 DELETE（把会话移出名册）。 */
+  deleteJson<T>(path: string, options?: RequestOptions): Promise<T>;
 }
 
 interface RequestSpec {
-  readonly method: "GET" | "POST" | "PATCH";
+  readonly method: "GET" | "POST" | "PATCH" | "DELETE";
   readonly path: string;
   // exactOptionalPropertyTypes 下，可选属性默认不允许显式赋值成 undefined；
   // 调用方（例如 getJson）会用形如 { query } 的简写把「可能是 undefined 的参数」原样
@@ -194,6 +196,9 @@ export function createFleetClient(baseUrl: string, token: string): FleetClient {
     },
     postEmpty<T>(path: string, options?: RequestOptions): Promise<T> {
       return request<T>({ method: "POST", path, withToken: true, timeoutMs: options?.timeoutMs });
+    },
+    deleteJson<T>(path: string, options?: RequestOptions): Promise<T> {
+      return request<T>({ method: "DELETE", path, withToken: true, timeoutMs: options?.timeoutMs });
     },
   };
 }
