@@ -12,7 +12,8 @@
     "typecheck": "tsc -b && tsc -p tsconfig.tests.json && pnpm --filter @fleet/web typecheck",
     "test": "vitest run",
     "build": "tsc -b && pnpm --filter @fleet/web build",
-    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && node scripts/check-tokens.mjs"
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm build && node scripts/check-tokens.mjs",
+    "test:windows": "node scripts/test-windows.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.14",
