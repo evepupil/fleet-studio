@@ -1,4 +1,9 @@
-import { API_PATHS, type CreateGroupResponse, type SessionRolesResponse } from "@fleet/core";
+import {
+  type AgentView,
+  API_PATHS,
+  type CreateGroupResponse,
+  type SessionRolesResponse,
+} from "@fleet/core";
 import { COMMON_OPTIONS, parseCommandArgs } from "../args.js";
 import { createFleetClient } from "../client.js";
 import type { CommandDeps } from "../context.js";
@@ -80,6 +85,7 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
   });
   const daemon = await ensureDaemon(resolveHome(values.home, deps.env), deps.env);
   const client = createFleetClient(daemon.baseUrl, daemon.token);
+  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
   const response = await client.postJson<CreateGroupResponse>(
     API_PATHS.groups,
     {
@@ -89,7 +95,7 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
       workflow: values.workflow,
       agents: parsePairs(values.agent ?? [], "--agent"),
       models: parsePairs(values.model ?? [], "--model"),
-      agentEnv: collectAgentEnv(undefined, deps.env),
+      agentEnv: collectAgentEnv(undefined, deps.env, agents),
       extraArgs: values.arg ?? [],
     },
     // 每条会话都要等工具建好（反重力桌面端要等它返回编号），给足时间。

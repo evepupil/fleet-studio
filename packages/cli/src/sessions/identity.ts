@@ -1,33 +1,37 @@
-import {
-  agentIdentityEnvs,
-  agentMarkerEnvs,
-  FLEET_SESSION_ENV,
-  findAgent,
-  listAgents,
-  type SenderHint,
-} from "@fleet/core";
+import { type AgentView, FLEET_SESSION_ENV, type SenderHint } from "@fleet/core";
 import { readEnv } from "../env.js";
 
 /**
  * 替服务收集「是谁在发」的线索（规则在 core 的 sessions/sender.ts）：
  * --from 写了就用它；fleet 拉起的会话进程环境里有 FLEET_SESSION_ID；
  * 各工具在自己的会话里跑命令时自带身份变量（Claude Code 的 CLAUDE_CODE_SESSION_ID、
- * 反重力桌面端的 ANTIGRAVITY_CONVERSATION_ID）。
+ * 反重力的 ANTIGRAVITY_CONVERSATION_ID、Codex 的 CODEX_THREAD_ID）。各家用哪个变量由服务的
+ * GET /api/agents 告诉命令行（描述文件里写的），命令行不写死。
  * 认不出时，只有人直接在终端里敲的（不在任何工具的会话里、标准输入是终端）才算用户发的。
  */
 export function collectSenderHint(
   env: NodeJS.ProcessEnv,
   explicitFrom: string | undefined,
   stdinIsTerminal: boolean,
+  agents: readonly AgentView[],
 ): SenderHint {
   const agentRefs: Array<{ agent: string; ref: string }> = [];
-  for (const { agent, env: name } of agentIdentityEnvs()) {
-    const ref = nonEmpty(readEnv(env, name));
+  for (const agent of agents) {
+    if (agent.identityEnv === null) {
+      continue;
+    }
+    const ref = nonEmpty(readEnv(env, agent.identityEnv));
     if (ref !== null) {
-      agentRefs.push({ agent, ref });
+      agentRefs.push({ agent: agent.id, ref });
     }
   }
-  const insideAgent = agentMarkerEnvs().some((name) => nonEmpty(readEnv(env, name)) !== null);
+  const markers = new Set<string>(["AI_AGENT"]);
+  for (const agent of agents) {
+    for (const name of agent.markerEnv) {
+      markers.add(name);
+    }
+  }
+  const insideAgent = [...markers].some((name) => nonEmpty(readEnv(env, name)) !== null);
   return {
     explicit: nonEmpty(explicitFrom),
     fleetSessionId: nonEmpty(readEnv(env, FLEET_SESSION_ENV)),
@@ -43,14 +47,14 @@ export function collectSenderHint(
 export function collectAgentEnv(
   agentId: string | undefined,
   env: NodeJS.ProcessEnv,
+  agents: readonly AgentView[],
 ): Record<string, string> {
-  const specs = agentId === undefined ? listAgents() : [findAgent(agentId)];
   const result: Record<string, string> = {};
-  for (const spec of specs) {
-    if (spec === null || spec.kind !== "cli") {
+  for (const agent of agents) {
+    if (agentId !== undefined && agent.id !== agentId) {
       continue;
     }
-    for (const name of spec.archiveEnv) {
+    for (const name of agent.archiveEnv) {
       const value = nonEmpty(readEnv(env, name));
       if (value !== null) {
         result[name] = value;

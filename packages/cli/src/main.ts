@@ -4,6 +4,7 @@ import { FleetApiError } from "./client.js";
 import { runCancelCommand } from "./commands/cancel.js";
 import { runDaemonCommand } from "./commands/daemon.js";
 import { runGroupCommand } from "./commands/group.js";
+import { runInboxCommand } from "./commands/inbox.js";
 import { runLogCommand } from "./commands/log.js";
 import { runMessagesCommand } from "./commands/messages.js";
 import { runOpenCommand } from "./commands/open.js";
@@ -32,7 +33,8 @@ const GLOBAL_HELP = `用法：fleet [--home <目录>] <子命令> [参数...]
   send      给会话发消息，或续接一个苦工
   cancel    取消苦工
   sessions  看名册里有哪些会话
-  session   管理名册里的会话（new / show / set / rm / stop / open）
+  session   管理名册里的会话（new / register / show / set / rm / stop / open）
+  inbox     取发给自己的消息；--wait 挂着等
   group     按工作流一句话建组（new），看有哪些角色和工作流（roles）
   messages  看会话之间的消息记录
   pools     列出模型池
@@ -63,6 +65,7 @@ const COMMANDS: Readonly<Record<string, CommandHandler>> = {
   session: runSessionCommand,
   messages: runMessagesCommand,
   group: runGroupCommand,
+  inbox: runInboxCommand,
 };
 
 /**

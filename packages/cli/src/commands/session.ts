@@ -1,6 +1,8 @@
 import {
+  type AgentView,
   API_PATHS,
   type CreateSessionResponse,
+  type RegisterSessionResponse,
   type SessionDetail,
   type SessionView,
 } from "@fleet/core";
@@ -19,7 +21,8 @@ const SESSION_HELP = `用法：fleet session <动作> [参数...]
 管理名册里的会话。
 
 动作：
-  new    在某个 agent 里新建一条会话并登记进名册
+  new       在某个 agent 里新建一条会话并登记进名册
+  register  把你在工具里手动开的这条会话登记进名册（在那条会话里运行）
   show   看一条会话：属性、接着聊的办法、最近几轮、最近的消息
   set    改名字、改说明
   rm     移出名册（工具里的会话还在，人照样能打开）
@@ -91,6 +94,8 @@ export async function runSessionCommand(
       return runNew(rest, deps);
     case "set":
       return runSet(rest, deps);
+    case "register":
+      return runRegister(rest, deps);
     case "show":
     case "rm":
     case "stop":
@@ -133,6 +138,7 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
   });
 
   const client = await connect(values.home, deps);
+  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
   const response = await client.postJson<CreateSessionResponse>(
     API_PATHS.sessions,
     {
@@ -146,9 +152,9 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
       description: values.desc,
       model: values.model,
       firstMessage,
-      agentEnv: collectAgentEnv(values.agent, deps.env),
+      agentEnv: collectAgentEnv(values.agent, deps.env, agents),
       extraArgs: values.arg ?? [],
-      from: collectSenderHint(deps.env, values.from, isTerminal(deps.stdin)),
+      from: collectSenderHint(deps.env, values.from, isTerminal(deps.stdin), agents),
     },
     // 反重力桌面端新建对话要等它返回编号，给足时间。
     { timeoutMs: 90_000 },
@@ -163,6 +169,73 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
     `已建：${session.name}（${session.id}）· ${session.agentLabel} · 第一轮${session.state === "busy" ? "在跑" : "已结束"}`,
   );
   deps.io.stdout(`接着聊：${response.openHint}`);
+  return EXIT_CODE.ok;
+}
+
+const REGISTER_OPTIONS = {
+  name: { type: "string" },
+  role: { type: "string" },
+  group: { type: "string" },
+  desc: { type: "string" },
+  workflow: { type: "string" },
+  agent: { type: "string" },
+  ref: { type: "string" },
+  cwd: { type: "string" },
+  project: { type: "string" },
+} as const;
+
+const REGISTER_HELP = `用法：fleet session register [选项]
+在你手动开的那条会话里运行：认出它是哪个工具的哪条会话，登记进名册，然后打印它在名册里叫什么、
+职责、组的工作流、同组有谁、查名册和发消息怎么写，以及开着交互窗口时怎么挂着收消息。
+
+选项：
+  --name <名字>        默认「角色-组名」
+  --role <角色>
+  --group <组名>       加进已有的组时沿用组的工作流
+  --workflow <工作流>   新组照哪份工作流
+  --desc <一句说明>
+  --agent <agent>      认不出、或几个工具分不清时写明
+  --ref <会话编号>      不在那条会话里运行时，和 --agent 一起写明是哪条
+  --cwd <目录>         会话的工作目录，默认当前目录
+  --project <目录>     归属的项目目录，默认工作目录所在的 git 仓库
+  --json              原样输出接口返回的 JSON
+  --home <目录>        覆盖数据目录`;
+
+async function runRegister(argv: readonly string[], deps: CommandDeps): Promise<number> {
+  const { values } = parseCommandArgs({
+    args: argv,
+    options: { ...COMMON_OPTIONS, ...REGISTER_OPTIONS },
+  });
+  if (values.help) {
+    deps.io.stdout(REGISTER_HELP);
+    return EXIT_CODE.ok;
+  }
+  const { projectPath, cwd } = resolveProject({
+    projectFlag: values.project,
+    cwdFlag: values.cwd,
+    env: deps.env,
+    cwd: deps.cwd,
+  });
+  const client = await connect(values.home, deps);
+  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
+  const response = await client.postJson<RegisterSessionResponse>(API_PATHS.sessionRegister, {
+    agent: values.agent,
+    ref: values.ref,
+    from: collectSenderHint(deps.env, undefined, isTerminal(deps.stdin), agents),
+    projectPath,
+    cwd,
+    name: values.name,
+    role: values.role,
+    groupName: values.group,
+    description: values.desc,
+    workflow: values.workflow,
+    agentEnv: collectAgentEnv(values.agent, deps.env, agents),
+  });
+  if (values.json === true) {
+    deps.io.stdout(JSON.stringify(response, null, 2));
+    return EXIT_CODE.ok;
+  }
+  deps.io.stdout(response.intro);
   return EXIT_CODE.ok;
 }
 

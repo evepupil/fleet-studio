@@ -1,4 +1,10 @@
-import { API_PATHS, isWorkerId, type SendMessageResponse, type SubmitResponse } from "@fleet/core";
+import {
+  type AgentView,
+  API_PATHS,
+  isWorkerId,
+  type SendMessageResponse,
+  type SubmitResponse,
+} from "@fleet/core";
 import { COMMON_OPTIONS, parseCommandArgs, parsePositiveMinutes } from "../args.js";
 import { createFleetClient } from "../client.js";
 import type { CommandDeps } from "../context.js";
@@ -114,9 +120,10 @@ async function sendToSession(
 ): Promise<number> {
   const daemon = await ensureDaemon(home, deps.env);
   const client = createFleetClient(daemon.baseUrl, daemon.token);
+  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
   const response = await client.postJson<SendMessageResponse>(
     API_PATHS.messages,
-    { to, content, from: collectSenderHint(deps.env, from, isTerminal(deps.stdin)) },
+    { to, content, from: collectSenderHint(deps.env, from, isTerminal(deps.stdin), agents) },
     // 对方空闲时服务要把消息真正送进去才返回（反重力桌面端要等它的内部命令），给足时间。
     { timeoutMs: 90_000 },
   );
