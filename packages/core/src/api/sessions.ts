@@ -1,0 +1,192 @@
+import { z } from "zod";
+import type { Usage } from "../domain/usage.js";
+import { MESSAGE_MAX_CHARS } from "../sessions/delivery.js";
+import { SESSION_NAME_MAX_CHARS } from "../sessions/naming.js";
+import type { MessageStatus, SessionOrigin, TurnStatus } from "../sessions/records.js";
+
+/**
+ * 第四版：会话名册与互发消息的接口契约（请求校验 + 返回形状）。命令行、看板、服务三方共用。
+ */
+
+// ───────────── 返回形状 ─────────────
+
+/** 会话现在忙不忙：idle 空闲；busy 正在跑（fleet 开的一轮没完、工具报告在忙、或人正开着）；unknown 查不到（例如反重力桌面端没开） */
+export type SessionState = "idle" | "busy" | "unknown";
+
+export interface TurnView {
+  id: string;
+  seq: number;
+  status: TurnStatus;
+  startedAt: string;
+  endedAt: string | null;
+  finalText: string | null;
+  errorMessage: string | null;
+  usage: Usage;
+}
+
+export interface SessionView {
+  id: string;
+  name: string;
+  role: string;
+  description: string;
+  groupName: string;
+  projectKey: string;
+  projectName: string;
+  projectPath: string;
+  agent: string;
+  agentLabel: string;
+  /** 它在工具里的会话编号；建好之前为 null */
+  agentRef: string | null;
+  cwd: string;
+  model: string | null;
+  origin: SessionOrigin;
+  createdAt: string;
+  removedAt: string | null;
+  state: SessionState;
+  /** 排着还没送的消息条数 */
+  queuedCount: number;
+  lastTurn: TurnView | null;
+}
+
+/** 消息的一方：会话。用户发的消息 from 为 null。 */
+export interface MessageParty {
+  id: string;
+  name: string;
+  role: string;
+  groupName: string;
+  projectName: string;
+  agent: string;
+  removed: boolean;
+}
+
+export interface MessageView {
+  id: number;
+  createdAt: string;
+  status: MessageStatus;
+  deliveredAt: string | null;
+  error: string | null;
+  /** null 表示用户发的 */
+  from: MessageParty | null;
+  to: MessageParty;
+  content: string;
+  turnId: string | null;
+}
+
+export interface SessionDetail {
+  session: SessionView;
+  /** 人在它自己的工具里接着聊的办法 */
+  openHint: string;
+  /** 最近的轮次，新的在前 */
+  turns: TurnView[];
+  /** 和它有关的最近消息（它发的、发给它的），新的在前 */
+  messages: MessageView[];
+}
+
+export interface CreateSessionResponse {
+  session: SessionView;
+  openHint: string;
+}
+
+export interface SendMessageResponse {
+  message: MessageView;
+}
+
+export interface AgentView {
+  id: string;
+  label: string;
+  kind: "cli" | "antigravity-desktop";
+  /** 能中途接话（实时送） */
+  midTurnDelivery: boolean;
+}
+
+// ───────────── 请求 ─────────────
+
+const nameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(SESSION_NAME_MAX_CHARS * 4);
+const labelSchema = z.string().trim().max(60);
+
+/** 命令行替服务收集的「发送者线索」，服务据此认出是谁发的（规则见 sessions/sender.ts） */
+export const senderHintSchema = z.object({
+  explicit: z.string().trim().min(1).max(200).nullable().default(null),
+  fleetSessionId: z.string().trim().min(1).max(100).nullable().default(null),
+  agentRefs: z
+    .array(z.object({ agent: z.string().min(1), ref: z.string().min(1).max(200) }))
+    .max(10)
+    .default([]),
+  insideAgent: z.boolean().default(false),
+});
+
+/** POST /api/sessions：在某个 agent 里新建一条会话并登记进名册 */
+export const createSessionRequestSchema = z.object({
+  agent: z.string().min(1),
+  /** 会话归属的项目目录（绝对路径） */
+  projectPath: z.string().min(1),
+  /** 会话的工作目录（绝对路径） */
+  cwd: z.string().min(1),
+  /** 不给就用「角色-组名」 */
+  name: nameSchema.optional(),
+  role: labelSchema.default(""),
+  groupName: labelSchema.default(""),
+  description: z.string().trim().max(500).default(""),
+  /** 不给就用工具自己的默认模型 */
+  model: z.string().trim().min(1).max(100).optional(),
+  /** 第一句话，接在开场那段后面；可以不给 */
+  firstMessage: z.string().max(MESSAGE_MAX_CHARS).optional(),
+  /** 决定存档位置的环境变量（从发起者环境里取），之后每一轮都带上 */
+  agentEnv: z.record(z.string().min(1), z.string()).default({}),
+  /** 每一轮额外加的启动参数 */
+  extraArgs: z.array(z.string().min(1)).max(50).default([]),
+  /** 谁在建（第一句话按消息留底，要知道发送者）；不给算用户 */
+  from: senderHintSchema.optional(),
+});
+export type CreateSessionRequest = z.output<typeof createSessionRequestSchema>;
+
+/** PATCH /api/sessions/:ref：改名字、改说明 */
+export const patchSessionRequestSchema = z
+  .object({
+    name: nameSchema.optional(),
+    description: z.string().trim().max(500).optional(),
+  })
+  .refine((patch) => patch.name !== undefined || patch.description !== undefined, {
+    message: "至少要改一项",
+  });
+export type PatchSessionRequest = z.output<typeof patchSessionRequestSchema>;
+
+/** POST /api/messages：发一条消息 */
+export const sendMessageRequestSchema = z.object({
+  /** 收件会话的名字或编号 */
+  to: z.string().trim().min(1).max(200),
+  content: z
+    .string()
+    .min(1)
+    .max(MESSAGE_MAX_CHARS, `消息最长 ${MESSAGE_MAX_CHARS} 个字；长内容写进文件，消息里发路径`),
+  from: senderHintSchema,
+});
+export type SendMessageRequest = z.output<typeof sendMessageRequestSchema>;
+
+/** GET /api/sessions?project=&group=&removed= */
+export const listSessionsQuerySchema = z.object({
+  /** 项目目录（任意大小写、斜杠方向均可，服务会归一化）；不给就列全部项目 */
+  project: z.string().min(1).optional(),
+  group: z.string().min(1).optional(),
+  /** 1 表示连移出名册的也列 */
+  removed: z.enum(["0", "1"]).default("0"),
+});
+export type ListSessionsQuery = z.output<typeof listSessionsQuerySchema>;
+
+/** GET /api/messages?session=&with=&group=&project=&before=&limit= */
+export const listMessagesQuerySchema = z.object({
+  /** 名字或编号：只看它发的和发给它的 */
+  session: z.string().min(1).optional(),
+  /** 和 session 一起用：只看这两条会话之间的 */
+  with: z.string().min(1).optional(),
+  group: z.string().min(1).optional(),
+  project: z.string().min(1).optional(),
+  /** 只看编号小于它的（往前翻页） */
+  before: z.coerce.number().int().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(50),
+});
+export type ListMessagesQuery = z.output<typeof listMessagesQuerySchema>;

@@ -27,6 +27,16 @@ export const API_PATHS = {
   tasks: "/api/tasks",
   /** GET：全部项目（任务页的项目筛选用） */
   projects: "/api/projects",
+  /** 第四版：GET 查名册，POST 新建会话 */
+  sessions: "/api/sessions",
+  /** GET 详情，PATCH 改名字或说明，DELETE 移出名册；ref 是名字或编号 */
+  session: (ref: string) => `/api/sessions/${encodeURIComponent(ref)}`,
+  /** POST：叫停它正在跑的这一轮 */
+  sessionStop: (ref: string) => `/api/sessions/${encodeURIComponent(ref)}/stop`,
+  /** GET 消息记录，POST 发消息 */
+  messages: "/api/messages",
+  /** GET：能接的 agent */
+  agents: "/api/agents",
 } as const;
 
 /**

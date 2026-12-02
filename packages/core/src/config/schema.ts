@@ -78,6 +78,29 @@ const runtimeSettingsSchema = z.object({
   command: runtimeCommandSchema,
 });
 
+/** 第四版：某个 agent 的启动设置。 */
+const agentSettingsSchema = z.object({
+  /** [可执行文件, ...前置参数]；null 表示在 PATH 里自动找 */
+  command: runtimeCommandSchema,
+  /** 每一轮都加的启动参数，例如 Claude Code 的 --strict-mcp-config（内存或启动时间吃紧时用） */
+  extraArgs: z.array(z.string().min(1)).default([]),
+});
+
+/** 同时最多跑几个会话进程（本机内存有限） */
+export const DEFAULT_MAX_RUNNING_TURNS = 4;
+
+/** 第四版：会话名册与互发消息的设置。 */
+const sessionsSettingsSchema = z.object({
+  maxRunningTurns: z.number().int().min(1).max(50).default(DEFAULT_MAX_RUNNING_TURNS),
+  /**
+   * 告诉会话「怎么调用 fleet」时用的写法；null 表示服务按自己的安装位置生成
+   * （node <仓库>/packages/cli/dist/main.js，数据目录不是默认的再带 --home）
+   */
+  cliCommand: z.string().min(1).nullable().default(null),
+  /** 按 agent 编号覆盖启动设置 */
+  agents: z.record(z.string(), agentSettingsSchema).default({}),
+});
+
 /** 原始输出默认保留天数 */
 export const DEFAULT_RAW_OUTPUT_RETENTION_DAYS = 7;
 
@@ -113,6 +136,11 @@ export const fleetConfigSchema = z
         opencode: runtimeSettingsSchema.default({ command: null }),
       })
       .default({ pi: { command: null }, opencode: { command: null } }),
+    sessions: sessionsSettingsSchema.default({
+      maxRunningTurns: DEFAULT_MAX_RUNNING_TURNS,
+      cliCommand: null,
+      agents: {},
+    }),
   })
   .superRefine((config, ctx) => {
     const poolIds = new Set<string>();
@@ -161,3 +189,5 @@ export type PiPoolModel = z.output<typeof piPoolModelSchema>;
 export type OpencodePoolModel = z.output<typeof opencodePoolModelSchema>;
 export type PiRoleConfig = z.output<typeof piRoleConfigSchema>;
 export type OpencodeRoleConfig = z.output<typeof opencodeRoleConfigSchema>;
+export type SessionsSettings = z.output<typeof sessionsSettingsSchema>;
+export type AgentSettings = z.output<typeof agentSettingsSchema>;
