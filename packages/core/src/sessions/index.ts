@@ -5,4 +5,5 @@ export * from "./intro.js";
 export * from "./naming.js";
 export * from "./records.js";
 export * from "./resolve.js";
+export * from "./roles.js";
 export * from "./sender.js";

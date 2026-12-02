@@ -22,6 +22,8 @@ export interface SessionRecord {
   description: string;
   /** 组名，例如「视频」；没有时为空串 */
   groupName: string;
+  /** 这个组照哪份工作流配的（工作流文件名，例如「标准」）；没有时为空串 */
+  workflow: string;
   projectKey: string;
   /** agent 编号，例如 claude-code、antigravity-desktop */
   agent: string;

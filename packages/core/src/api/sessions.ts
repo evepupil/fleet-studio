@@ -30,6 +30,8 @@ export interface SessionView {
   role: string;
   description: string;
   groupName: string;
+  /** 这个组照哪份工作流配的；没有为空串 */
+  workflow: string;
   projectKey: string;
   projectName: string;
   projectPath: string;
@@ -91,6 +93,35 @@ export interface SendMessageResponse {
   message: MessageView;
 }
 
+/** 角色文件（给长期会话用的）。 */
+export interface SessionRoleView {
+  name: string;
+  /** 默认的 agent；没写为 null */
+  agent: string | null;
+  /** 默认的模型；没写为 null */
+  model: string | null;
+  duty: string;
+}
+
+export interface WorkflowView {
+  name: string;
+  /** 用到的角色，按出现先后 */
+  roles: string[];
+  text: string;
+}
+
+export interface SessionRolesResponse {
+  roles: SessionRoleView[];
+  workflows: WorkflowView[];
+}
+
+export interface CreateGroupResponse {
+  /** 建成的会话，按工作流里角色的先后 */
+  sessions: CreateSessionResponse[];
+  /** 没建成的角色和原因 */
+  failed: Array<{ role: string; error: string }>;
+}
+
 export interface AgentView {
   id: string;
   label: string;
@@ -121,7 +152,8 @@ export const senderHintSchema = z.object({
 
 /** POST /api/sessions：在某个 agent 里新建一条会话并登记进名册 */
 export const createSessionRequestSchema = z.object({
-  agent: z.string().min(1),
+  /** 不给就用角色文件里写的默认 agent，再没有就是 claude-code */
+  agent: z.string().min(1).optional(),
   /** 会话归属的项目目录（绝对路径） */
   projectPath: z.string().min(1),
   /** 会话的工作目录（绝对路径） */
@@ -139,8 +171,13 @@ export const createSessionRequestSchema = z.object({
   agentEnv: z.record(z.string().min(1), z.string()).default({}),
   /** 每一轮额外加的启动参数 */
   extraArgs: z.array(z.string().min(1)).max(50).default([]),
-  /** 谁在建（第一句话按消息留底，要知道发送者）；不给算用户 */
+  /** 谁在建（第一句话按消息留底，要知道发送者）；带第一句话时必须给 */
   from: senderHintSchema.optional(),
+  /**
+   * 这个组照哪份工作流配。不给时：组里已经有会话就沿用它们的；新组就没有工作流。
+   * 给了而组里已有会话用的是别的工作流，报冲突
+   */
+  workflow: z.string().trim().min(1).max(60).optional(),
 });
 export type CreateSessionRequest = z.output<typeof createSessionRequestSchema>;
 
@@ -166,6 +203,21 @@ export const sendMessageRequestSchema = z.object({
   from: senderHintSchema,
 });
 export type SendMessageRequest = z.output<typeof sendMessageRequestSchema>;
+
+/** POST /api/groups：按工作流一次建齐一个组，每个角色一条会话 */
+export const createGroupRequestSchema = z.object({
+  projectPath: z.string().min(1),
+  cwd: z.string().min(1),
+  groupName: z.string().trim().min(1).max(60),
+  workflow: z.string().trim().min(1).max(60).default("标准"),
+  /** 按角色指定 agent；没指定的用角色文件里的默认，再没有就是 claude-code */
+  agents: z.record(z.string().min(1), z.string().min(1)).default({}),
+  /** 按角色指定模型；没指定的用角色文件里的默认，再没有就用工具自己的默认 */
+  models: z.record(z.string().min(1), z.string().min(1)).default({}),
+  agentEnv: z.record(z.string().min(1), z.string()).default({}),
+  extraArgs: z.array(z.string().min(1)).max(50).default([]),
+});
+export type CreateGroupRequest = z.output<typeof createGroupRequestSchema>;
 
 /** GET /api/sessions?project=&group=&removed= */
 export const listSessionsQuerySchema = z.object({

@@ -1,10 +1,19 @@
 import { USER_SENDER_NAME } from "./naming.js";
 
 /**
- * fleet 新建会话时，第一句话前面加的一小段：它在名册里叫什么、查名册和发消息两条命令怎么写。
- * 只讲用法，不讲怎么干活（职责和工作流是第九节 W3「装角色」的事，M9 再加）。
+ * fleet 新建会话时，第一句话前面加的一段开场（需求 W3.3「装角色」）：
+ * 它在名册里叫什么；有角色文件就带上自己的职责；在组里就带上这个组的工作流和同组有谁；
+ * 最后是查名册和发消息两条命令怎么写。之后找谁、说什么，会话自己定。
  * 写进第一句话而不是系统提示：人之后在工具里打开接着聊，这段话还在对话记录里。
  */
+
+export interface IntroMember {
+  name: string;
+  id: string;
+  role: string;
+  /** 给人看的 agent 名，例如 Claude Code */
+  agentLabel: string;
+}
 
 export interface SessionIntroInput {
   name: string;
@@ -13,6 +22,12 @@ export interface SessionIntroInput {
   groupName: string;
   /** 会话里调用 fleet 的写法，平时就是 fleet；数据目录不是默认的时候会带上 --home */
   cli: string;
+  /** 角色文件里的职责说明；没有角色文件为 null */
+  duty?: string | null;
+  /** 这个组的工作流原文；不在组里或组没有工作流为 null */
+  workflow?: string | null;
+  /** 同组的其他会话（不含自己） */
+  members?: readonly IntroMember[];
 }
 
 export function buildSessionIntro(input: SessionIntroInput): string {
@@ -23,12 +38,31 @@ export function buildSessionIntro(input: SessionIntroInput): string {
   if (input.groupName !== "") {
     facts.push(`组「${input.groupName}」`);
   }
-  return [
-    `（fleet）你登记在 fleet 会话名册里：${facts.join("，")}。`,
-    `看名册里有谁：${input.cli} sessions`,
-    `给别的会话发消息：${input.cli} send --from ${input.id} <名字或编号> "<内容>"`,
-    `别的会话发给你的消息以「[发送者名字 · 编号]」开头，用户发的以「[${USER_SENDER_NAME}]」开头。`,
-  ].join("\n");
+  const parts = [`（fleet）你登记在 fleet 会话名册里：${facts.join("，")}。`];
+  const duty = input.duty?.trim() ?? "";
+  if (duty !== "") {
+    parts.push(`你的职责：\n${duty}`);
+  }
+  const workflow = input.workflow?.trim() ?? "";
+  if (workflow !== "") {
+    parts.push(`这个组的工作流：\n${workflow}`);
+  }
+  const members = input.members ?? [];
+  if (members.length > 0) {
+    const lines = members.map(
+      (member) =>
+        `- ${member.name}（${member.id}）：${member.role === "" ? "没有角色" : member.role}，${member.agentLabel}`,
+    );
+    parts.push(`同组还有：\n${lines.join("\n")}`);
+  }
+  parts.push(
+    [
+      `看名册里有谁：${input.cli} sessions`,
+      `给别的会话发消息：${input.cli} send --from ${input.id} <名字或编号> "<内容>"`,
+      `别的会话发给你的消息以「[发送者名字 · 编号]」开头，用户发的以「[${USER_SENDER_NAME}]」开头。`,
+    ].join("\n"),
+  );
+  return parts.join("\n\n");
 }
 
 /** 第一轮的全文：开场一段，加上发起者给的第一句话（可以没有）。 */

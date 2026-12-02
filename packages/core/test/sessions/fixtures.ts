@@ -18,6 +18,7 @@ export function session(overrides: Partial<SessionRecord> = {}): SessionRecord {
     createdAt: "2026-12-01T00:00:00Z",
     removedAt: null,
     latestTurnSeq: 0,
+    workflow: "",
     ...overrides,
   };
 }

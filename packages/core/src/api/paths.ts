@@ -37,6 +37,10 @@ export const API_PATHS = {
   messages: "/api/messages",
   /** GET：能接的 agent */
   agents: "/api/agents",
+  /** GET：给长期会话用的角色文件和工作流文件 */
+  sessionRoles: "/api/session-roles",
+  /** POST：按工作流一次建齐一个组 */
+  groups: "/api/groups",
 } as const;
 
 /**
