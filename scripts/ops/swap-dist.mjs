@@ -1,17 +1,17 @@
 // 把常驻服务换成另一套构建产物：换新版、退回旧版都用它。步骤和背景见 docs/运维/常驻服务换新版.md。
 //
-// 用法：node scripts/ops/swap-dist.mjs <来源目录> --keep <目录> [--home <数据目录>] [--wait]
+// 用法：node <仓库>/scripts/ops/swap-dist.mjs <来源目录> --keep <目录> --home <数据目录> [--wait]
 //   <来源目录>  里面有 packages/core/dist、packages/daemon/dist、packages/cli/dist、apps/web/dist 四个目录
 //   --keep      仓库里现在那四个目录挪到这里（同样的布局，退回时把它当来源目录再跑一次）；要和仓库在同一个盘
-//   --home      服务的数据目录，默认 FLEET_HOME 或 ~/.fleet-studio
+//   --home      服务的数据目录，必须写；这个数据目录的服务必须是从脚本所在的仓库跑的
 //   --wait      池子不空就每 5 秒看一次，一直等到空；不加时不空直接退出
 //
 // 顺序：池子空 → 在线快照库 → 先把新文件改名挪进仓库 → 再确认一次池子空（不空就原样挪回去）→ 通知旧服务退出 →
 // 拉起新服务。新文件先就位再停服务：别的项目的会话一直在调 fleet，服务不在时任何 fleet 命令都会自动把它拉起来，
 // 这样不管是谁拉起的，起来的都是新的。旧服务退出不结束苦工进程，下次启动接管，所以停的那一下即使挤进来一个活也不会丢。
+// 新服务 60 秒内起不来：结束挂着的服务进程，把原来那套挪回去并拉起，再报错退出。
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -34,15 +34,18 @@ const { values, positionals } = parseArgs({
     wait: { type: "boolean", default: false },
   },
 });
-if (positionals.length !== 1 || values.keep === undefined) {
+// --home 必须写：不写就落到正式数据目录的话，演练时少写一个参数就成了正式换。
+if (positionals.length !== 1 || values.keep === undefined || values.home === undefined) {
   console.error(
-    "用法：node scripts/ops/swap-dist.mjs <来源目录> --keep <目录> [--home <数据目录>] [--wait]",
+    "用法：node scripts/ops/swap-dist.mjs <来源目录> --keep <目录> --home <数据目录> [--wait]",
   );
   process.exit(3);
 }
 const SOURCE = resolve(positionals[0]);
 const KEEP = resolve(values.keep);
-const HOME = resolve(values.home ?? process.env.FLEET_HOME ?? join(homedir(), ".fleet-studio"));
+const HOME = resolve(values.home);
+/** 新服务第一次启动要迁移库、迁移前还要备份，给足时间。 */
+const START_TIMEOUT_MS = 60_000;
 
 function log(message) {
   console.log(`${new Date().toLocaleTimeString("zh-CN", { hour12: false })} ${message}`);
@@ -246,28 +249,73 @@ if (processAlive(oldHealth.pid))
   fail(`旧服务（进程 ${oldHealth.pid}）30 秒没退出；新文件已在仓库里，旧的在 ${KEEP}`);
 log("旧服务已退出");
 
-const starter = spawn(
-  process.execPath,
-  [join(REPO, "packages/cli/dist/main.js"), "daemon", "start"],
-  {
-    env: { ...process.env, FLEET_HOME: HOME },
-    stdio: "ignore",
-    windowsHide: true,
-  },
-);
-await new Promise((done) => starter.on("exit", done));
-
-let newHealth = null;
-const startDeadline = Date.now() + 60_000;
-while (Date.now() < startDeadline) {
-  const info = readDaemonInfo();
-  const current = info === null ? null : await health(info);
-  if (current !== null && current.pid !== oldHealth.pid) {
-    newHealth = current;
-    break;
+/** 用仓库里现在的命令行拉起服务，等到一个不是 excludePid 的服务能探活；60 秒没等到返回 null。 */
+async function startAndWait(excludePid) {
+  const starter = spawn(
+    process.execPath,
+    [join(REPO, "packages/cli/dist/main.js"), "daemon", "start"],
+    { env: { ...process.env, FLEET_HOME: HOME }, stdio: "ignore", windowsHide: true },
+  );
+  await new Promise((done) => starter.on("exit", done));
+  const deadline = Date.now() + START_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const info = readDaemonInfo();
+    const current = info === null ? null : await health(info);
+    if (current !== null && current.pid !== excludePid) return current;
+    await sleep(500);
   }
-  await sleep(500);
+  return null;
 }
-if (newHealth === null) fail(`新服务 60 秒内没起来，看 ${join(HOME, "daemon.log")}`);
+
+/** 结束这个数据目录下从本仓库跑的服务进程：起不来但还挂着的（比如卡在迁移里）也算。 */
+function killDaemonsOfHome() {
+  const listing =
+    process.platform === "win32"
+      ? spawnSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-Command",
+            'Get-CimInstance Win32_Process -Filter "Name=\'node.exe\'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }',
+          ],
+          { encoding: "utf8", windowsHide: true },
+        ).stdout
+      : spawnSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }).stdout;
+  const home = comparable(HOME);
+  const homeArgs = [`--home ${home} `, `--home "${home}"`];
+  for (const line of (listing ?? "").split(/\r?\n/)) {
+    const match = /^\s*(\d+)\s+(.*)$/.exec(line);
+    if (match === null) continue;
+    const command = `${comparable(match[2]).trim()} `;
+    if (
+      command.includes(comparable(daemonEntry)) &&
+      homeArgs.some((arg) => command.includes(arg))
+    ) {
+      try {
+        process.kill(Number(match[1]));
+        log(`结束了挂着的服务进程 ${match[1]}`);
+      } catch {
+        // 已经自己退出了
+      }
+    }
+  }
+}
+
+const daemonLog = join(HOME, "daemon.log");
+const newHealth = await startAndWait(oldHealth.pid);
+if (newHealth === null) {
+  // 仓库里是新文件、没有服务在跑：别的项目每调一次 fleet 都会去拉一个起不来的服务。
+  // 马上换回原来那套并拉起，让大家先接着用；原因去日志里查。
+  log(`新服务 ${START_TIMEOUT_MS / 1000} 秒内没起来，换回原来那套`);
+  killDaemonsOfHome();
+  undo(swapped);
+  const back = await startAndWait(oldHealth.pid);
+  if (back === null) {
+    fail(`换回去的那套也没起来，看 ${daemonLog}；仓库里现在是原来那套，新的在 ${SOURCE}`);
+  }
+  fail(
+    `新服务起不来，已换回原来那套：进程 ${back.pid}，库版本 ${userVersion()}。原因看 ${daemonLog}`,
+  );
+}
 log(`新服务：进程 ${newHealth.pid}，${newHealth.startedAt} 起的，库版本 ${userVersion()}`);
 log(`换下来的那套在 ${KEEP}，退回时把它当来源目录再跑一次这个脚本`);
