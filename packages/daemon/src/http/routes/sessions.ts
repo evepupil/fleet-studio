@@ -8,12 +8,20 @@ import {
   listSessionsQuerySchema,
   patchSessionRequestSchema,
   registerSessionRequestSchema,
+  SSE_EVENTS,
   sendMessageRequestSchema,
+  transcriptQuerySchema,
 } from "@fleet/core";
+import { streamSSE } from "hono/streaming";
 import type { SessionsService } from "../../sessions/types.js";
 import type { HttpApp, HttpAppDeps } from "../createApp.js";
 import { parseOrThrow } from "../errors.js";
 import { readJsonBody, requireCliToken } from "../guards.js";
+import { createTrailingThrottle, startHeartbeat, waitForAbort } from "../sse.js";
+import { createSseSender } from "../sseSender.js";
+
+/** 会话推送的节流：变化密集时最快 300 毫秒推一次。 */
+const SESSIONS_THROTTLE_MS = 300;
 
 /**
  * 第四版：会话名册与消息（docs/模块设计/服务层-接口.md 第四版一节）。
@@ -22,9 +30,44 @@ import { readJsonBody, requireCliToken } from "../guards.js";
  */
 export function registerSessionsRoutes(
   app: HttpApp,
-  { sessions, token }: HttpAppDeps & { sessions: SessionsService },
+  { sessions, token, logger }: HttpAppDeps & { sessions: SessionsService },
 ): void {
   app.get(API_PATHS.agents, (c) => c.json(sessions.agents()));
+
+  // 看板的会话页面订阅它：名册、消息、轮次有变化就推一个序号，页面据此重新拉（最快 300 毫秒一次）。
+  app.get(API_PATHS.sessionsStream, (c) =>
+    streamSSE(c, async (stream) => {
+      const sender = createSseSender(stream, { onDisconnect: (reason) => logger.warn(reason) });
+      let seq = 0;
+      try {
+        if (!(await sender.send(SSE_EVENTS.sessions, { seq }))) return;
+        const throttle = createTrailingThrottle(SESSIONS_THROTTLE_MS, () => {
+          seq += 1;
+          sender.latest(SSE_EVENTS.sessions, () => ({ seq }));
+        });
+        const stopHeartbeat = startHeartbeat(sender);
+        const unsubscribe = sessions.onChange(() => throttle.trigger());
+        try {
+          await waitForAbort(stream);
+        } finally {
+          unsubscribe();
+          throttle.dispose();
+          stopHeartbeat();
+        }
+      } finally {
+        sender.dispose();
+      }
+    }),
+  );
+
+  app.get(`${API_PATHS.sessions}/:ref/transcript`, async (c) => {
+    const query = parseOrThrow(transcriptQuerySchema.safeParse(c.req.query()));
+    const result = await sessions.transcript(c.req.param("ref"), query.limit);
+    if (result === null) {
+      throw new FleetError("not_found", `名册里没有「${c.req.param("ref")}」`);
+    }
+    return c.json(result);
+  });
 
   app.get(API_PATHS.sessionRoles, async (c) => c.json(await sessions.sessionRoles()));
 

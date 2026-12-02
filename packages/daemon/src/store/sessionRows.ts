@@ -6,6 +6,7 @@ import {
   type SessionRecord,
   TURN_STATUSES,
   type TurnRecord,
+  type Usage,
 } from "@fleet/core";
 import {
   readEnum,
@@ -63,6 +64,9 @@ export function mapTurnRow(row: Record<string, unknown>): TurnRecord {
     finalText: readNullableString(row, "final_text", "session_turns"),
     usage: readUsage(row, "session_turns"),
     errorMessage: readNullableString(row, "error_message", "session_turns"),
+    reportedUsage: readReportedUsage(
+      readNullableString(row, "reported_usage_json", "session_turns"),
+    ),
     baselineSteps: readNullableInteger(row, "baseline_steps", "session_turns"),
   };
 }
@@ -79,6 +83,32 @@ export function mapMessageRow(row: Record<string, unknown>): MessageRecord {
     deliveredAt: readNullableString(row, "delivered_at", "messages"),
     error: readNullableString(row, "error", "messages"),
   };
+}
+
+/** 原始累计用量存成 JSON；读不懂按没有处理（只影响下一轮的差值，不让整条记录读不出来）。 */
+function readReportedUsage(text: string | null): Usage | null {
+  if (text === null) {
+    return null;
+  }
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== "object" || value === null) {
+      return null;
+    }
+    const shape: Partial<Record<keyof Usage, unknown>> = value;
+    const count = (item: unknown): number =>
+      typeof item === "number" && Number.isFinite(item) && item >= 0 ? item : 0;
+    return {
+      inputTokens: count(shape.inputTokens),
+      outputTokens: count(shape.outputTokens),
+      cacheReadTokens: count(shape.cacheReadTokens),
+      cacheWriteTokens: count(shape.cacheWriteTokens),
+      totalTokens: count(shape.totalTokens),
+      costUsd: typeof shape.costUsd === "number" ? shape.costUsd : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function readStringRecord(text: string, column: string): Record<string, string> {

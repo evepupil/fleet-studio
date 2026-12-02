@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TRANSCRIPT_FORMATS } from "./transcripts.js";
 import { AGENT_TEMPLATE_KEYS } from "./types.js";
 
 /**
@@ -40,10 +41,30 @@ export const cliOutputSchema = z.object({
       cacheReadTokens: outputPickSchema.optional(),
       cacheWriteTokens: outputPickSchema.optional(),
       costUsd: outputPickSchema.optional(),
+      /**
+       * 报的是整条会话到现在的累计数（Codex、反重力命令行都是）：这一轮的用量要减去上一轮报的累计数。
+       * 不写就当作这一轮自己的（Claude Code）
+       */
+      cumulative: z.boolean().default(false),
+      /** 报的输入数里已经含了缓存读取（Codex）：要减掉，不然合计时缓存读取算两遍 */
+      inputIncludesCache: z.boolean().default(false),
     })
-    .default({}),
+    .default({ cumulative: false, inputIncludesCache: false }),
 });
 export type CliOutputSpec = z.output<typeof cliOutputSchema>;
+
+/**
+ * 会话在工具里的完整记录在哪（看板的会话详情用）：在 dir 下往下找 maxDepth 层，文件名是 file。
+ * dir、file 里可以写 {sessionRef}；dir 开头可以写 ~（用户目录）和 {env:变量名|默认值}
+ * （取这条会话记下的存档变量，没有就用默认值）；file 开头一个 * 表示「以后面的结尾」。
+ */
+export const transcriptLocationSchema = z.object({
+  format: z.enum(TRANSCRIPT_FORMATS),
+  dir: z.string().min(1),
+  file: z.string().min(1),
+  maxDepth: z.number().int().min(0).max(6).default(0),
+});
+export type TranscriptLocation = z.output<typeof transcriptLocationSchema>;
 
 /** 查「哪些会话正被人开着」：跑这几个参数，输出是 JSON 数组，每项在 refPath 处是会话编号。 */
 export const openCheckSchema = z.object({
@@ -77,6 +98,8 @@ export const cliAgentFileSchema = z
     /** 决定会话落在哪份存档的环境变量，建会话时从发起者环境里取，之后每一轮都用它 */
     archiveEnv: z.array(z.string().min(1)).default([]),
     openCheck: openCheckSchema.nullable().default(null),
+    /** 会话在工具里的记录在哪；没写看板就不显示这一块 */
+    transcript: transcriptLocationSchema.nullable().default(null),
     /** 一轮一个进程的工具接不了中途送话 */
     midTurnDelivery: z.literal(false).default(false),
     /** 工具在会话里跑命令时自带的、能认出是哪条会话的环境变量 */

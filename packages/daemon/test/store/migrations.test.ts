@@ -16,7 +16,7 @@ describe("openDatabase / 迁移", () => {
   it("新库直接升到最新版本，建好 M5 的表和列、第四版的会话表", () => {
     const db = openDatabase(":memory:");
     expect(readUserVersion(db)).toBe(LATEST_SCHEMA_VERSION);
-    expect(LATEST_SCHEMA_VERSION).toBe(5);
+    expect(LATEST_SCHEMA_VERSION).toBe(6);
     expect(() => db.prepare("SELECT * FROM series_colors;").all()).not.toThrow();
     for (const table of ["sessions", "session_turns", "messages"]) {
       expect(() => db.prepare(`SELECT * FROM ${table} LIMIT 0;`).all()).not.toThrow();

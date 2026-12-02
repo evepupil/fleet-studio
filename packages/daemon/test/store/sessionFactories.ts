@@ -45,6 +45,7 @@ export function createTurnRecord(overrides: Partial<TurnRecord> = {}): TurnRecor
     usage: ZERO_USAGE,
     errorMessage: null,
     baselineSteps: null,
+    reportedUsage: null,
     ...overrides,
   };
 }

@@ -8,4 +8,5 @@ export * from "./parsers/cliOutput.js";
 export * from "./parsers/types.js";
 export * from "./registry.js";
 export * from "./template.js";
+export * from "./transcripts.js";
 export * from "./types.js";

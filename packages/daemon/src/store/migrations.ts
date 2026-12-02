@@ -268,6 +268,13 @@ const MIGRATIONS: readonly Migration[] = [
     ALTER TABLE sessions ADD COLUMN workflow TEXT NOT NULL DEFAULT '';
     `,
   },
+  // 版本 6（2026-12-02，M11 修正）：Codex、反重力命令行报的是整条会话的累计用量，
+  // 每一轮留一份原始累计数，下一轮拿它算差值。
+  {
+    sql: `
+    ALTER TABLE session_turns ADD COLUMN reported_usage_json TEXT;
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.length;

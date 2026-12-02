@@ -1,4 +1,11 @@
-import { FleetError, type SessionRecord, type TurnRecord, turnIdOf, ZERO_USAGE } from "@fleet/core";
+import {
+  FleetError,
+  type SessionRecord,
+  type TurnRecord,
+  turnIdOf,
+  usageSince,
+  ZERO_USAGE,
+} from "@fleet/core";
 import type { TurnPatch } from "../store/types.js";
 import { activeTurnOf, messageOf, type SessionsContext } from "./context.js";
 import type { TurnOutcome } from "./types.js";
@@ -49,6 +56,7 @@ export async function startTurn(
     usage: ZERO_USAGE,
     errorMessage: null,
     baselineSteps: null,
+    reportedUsage: null,
   };
   repos.transaction(() => {
     repos.turns.insert(turn);
@@ -58,6 +66,7 @@ export async function startTurn(
     }
   });
 
+  ctx.changed();
   ctx.starting.add(session.id);
   try {
     const started = await driver.startTurn({ session: current, turn, isFirst, prompt });
@@ -106,12 +115,21 @@ export function finishTurn(ctx: SessionsContext, turnId: string, outcome: TurnOu
   if (turn === null || turn.status !== "running") {
     return;
   }
+  // 工具报的是整条会话的累计用量时，这一轮的 = 这次的 − 上一轮报的累计数（人在工具里自己聊过的几轮也会算进差值）。
+  const previous =
+    outcome.cumulative === true
+      ? (repos.turns
+          .listBySession(turn.sessionId, 50)
+          .find((other) => other.seq < turn.seq && other.reportedUsage !== null)?.reportedUsage ??
+        null)
+      : null;
   repos.transaction(() => {
     repos.turns.update(turnId, {
       status: outcome.status,
       endedAt: new Date(ctx.now()).toISOString(),
       finalText: outcome.finalText,
-      usage: outcome.usage,
+      usage: outcome.cumulative === true ? usageSince(outcome.usage, previous) : outcome.usage,
+      reportedUsage: outcome.cumulative === true ? outcome.usage : null,
       errorMessage: outcome.errorMessage,
       exitCode: outcome.exitCode,
       ...(outcome.status === "cancelled" ? { killedBy: "stop" as const } : {}),
@@ -126,6 +144,7 @@ export function finishTurn(ctx: SessionsContext, turnId: string, outcome: TurnOu
       repos.messages.markTurnFailed(turnId, `这一轮出错：${outcome.errorMessage ?? "原因不明"}`);
     }
   });
+  ctx.changed();
   void ctx.pump();
 }
 

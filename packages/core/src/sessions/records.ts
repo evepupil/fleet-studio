@@ -93,7 +93,13 @@ export interface TurnRecord {
   killedBy: "stop" | null;
   /** 这一轮最后一段话 */
   finalText: string | null;
+  /** 这一轮自己的用量 */
   usage: Usage;
+  /**
+   * 工具报的原始用量：报的是整条会话累计数的工具（Codex、反重力命令行）留在这里备查，
+   * 下一轮拿它算差值。其余为 null
+   */
+  reportedUsage: Usage | null;
   errorMessage: string | null;
   /**
    * 送话那一刻 agent 报告的步数（反重力桌面端用来判断「这一轮真的开始过」）；

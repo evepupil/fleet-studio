@@ -138,6 +138,7 @@ export type TurnPatch = Partial<
     | "usage"
     | "errorMessage"
     | "baselineSteps"
+    | "reportedUsage"
   >
 >;
 

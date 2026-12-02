@@ -3,7 +3,10 @@
   "label": "Codex 命令行",
   "kind": "cli",
   "command": "codex",
-  "npmPackage": { "name": "@openai/codex", "bin": "codex" },
+  "npmPackage": {
+    "name": "@openai/codex",
+    "bin": "codex"
+  },
   "createArgs": [
     "exec",
     "{modelArgs}",
@@ -32,28 +35,71 @@
   "sessionRef": "output",
   "output": {
     "format": "json-lines",
-    "sessionRef": { "match": { "type": "thread.started" }, "path": "thread_id", "which": "first" },
+    "sessionRef": {
+      "match": {
+        "type": "thread.started"
+      },
+      "path": "thread_id",
+      "which": "first"
+    },
     "finalText": {
-      "match": { "type": "item.completed", "item.type": "agent_message" },
+      "match": {
+        "type": "item.completed",
+        "item.type": "agent_message"
+      },
       "path": "item.text"
     },
-    "okWhen": { "match": { "type": "turn.completed" } },
+    "okWhen": {
+      "match": {
+        "type": "turn.completed"
+      }
+    },
     "errorText": [
-      { "match": { "type": "turn.failed" }, "path": "error.message" },
-      { "match": { "type": "error" }, "path": "message" }
+      {
+        "match": {
+          "type": "turn.failed"
+        },
+        "path": "error.message"
+      },
+      {
+        "match": {
+          "type": "error"
+        },
+        "path": "message"
+      }
     ],
     "usage": {
-      "inputTokens": { "match": { "type": "turn.completed" }, "path": "usage.input_tokens" },
-      "outputTokens": { "match": { "type": "turn.completed" }, "path": "usage.output_tokens" },
+      "inputTokens": {
+        "match": {
+          "type": "turn.completed"
+        },
+        "path": "usage.input_tokens"
+      },
+      "outputTokens": {
+        "match": {
+          "type": "turn.completed"
+        },
+        "path": "usage.output_tokens"
+      },
       "cacheReadTokens": {
-        "match": { "type": "turn.completed" },
+        "match": {
+          "type": "turn.completed"
+        },
         "path": "usage.cached_input_tokens"
-      }
+      },
+      "cumulative": true,
+      "inputIncludesCache": true
     }
   },
   "archiveEnv": ["CODEX_HOME"],
   "identityEnv": "CODEX_THREAD_ID",
   "markerEnv": ["CODEX_THREAD_ID"],
   "dropEnv": ["CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_TOOL_CALL_ID", "CODEX_CI"],
-  "openHint": "在 {cwd} 运行：codex resume {sessionRef}"
+  "openHint": "在 {cwd} 运行：codex resume {sessionRef}",
+  "transcript": {
+    "format": "codex-jsonl",
+    "dir": "{env:CODEX_HOME|~/.codex}/sessions",
+    "file": "*{sessionRef}.jsonl",
+    "maxDepth": 3
+  }
 }

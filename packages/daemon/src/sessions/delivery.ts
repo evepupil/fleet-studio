@@ -22,6 +22,23 @@ export async function deliverQueued(ctx: SessionsContext): Promise<void> {
     return;
   }
   const sessions = new Map(repos.sessions.listAll().map((session) => [session.id, session]));
+  // 这一遍里把消息记成失败、交给收件箱或中途送进去，排着的就少了：这时通知看板一次。
+  // 消息等着人关窗口时送达泵每秒都跑，什么都没变就不通知，免得看板每秒重拉。
+  try {
+    await deliverWithin(ctx, queued, sessions);
+  } finally {
+    if (repos.messages.listQueued().length !== queued.length) {
+      ctx.changed();
+    }
+  }
+}
+
+async function deliverWithin(
+  ctx: SessionsContext,
+  queued: readonly MessageRecord[],
+  sessions: ReadonlyMap<string, SessionRecord>,
+): Promise<void> {
+  const { repos } = ctx.deps;
   // 会话自己挂着收件箱等的，直接交给它；剩下的照常送。
   const deliverable = handOverToWaiters(ctx, dropUndeliverable(ctx, queued, sessions), sessions);
   if (deliverable.length === 0) {

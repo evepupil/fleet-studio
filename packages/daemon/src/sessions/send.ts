@@ -46,6 +46,7 @@ export async function sendMessage(
     deliveredAt: null,
     error: null,
   });
+  ctx.changed();
   await ctx.pump();
   return repos.messages.get(message.id) ?? message;
 }

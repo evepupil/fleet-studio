@@ -43,6 +43,7 @@ function handOver(
     messages.map((message) => message.id),
     new Date(ctx.now()).toISOString(),
   );
+  ctx.changed();
   return messages.map((message) => {
     const fromId = message.fromSessionId;
     // 发件会话找不到（库被改过）时也绝不当成用户发的：用编号顶替名字。

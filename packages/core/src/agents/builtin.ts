@@ -25,6 +25,12 @@ export const ANTIGRAVITY_DESKTOP_AGENT: AntigravityDesktopSpec = {
   dropEnvPrefixes: ["ANTIGRAVITY_"],
   openHint: "在反重力桌面端的侧栏里打开对话「{name}」",
   modelAliases: ["flash_lite", "flash", "pro"],
+  transcript: {
+    format: "antigravity-jsonl",
+    dir: "~/.gemini/antigravity/brain/{sessionRef}/.system_generated/logs",
+    file: "transcript.jsonl",
+    maxDepth: 0,
+  },
 };
 
 export const BUILTIN_AGENTS: readonly AgentSpec[] = [ANTIGRAVITY_DESKTOP_AGENT];

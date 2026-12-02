@@ -1,4 +1,4 @@
-import type { CliAgentFile } from "./description.js";
+import type { CliAgentFile, TranscriptLocation } from "./description.js";
 
 /**
  * agent 接入描述（需求设计第十一节 W5）。agent 指一份互不相通的会话存档，
@@ -44,6 +44,8 @@ export interface AntigravityDesktopSpec {
   openHint: string;
   /** 新建对话时 --model 可以写的简称；也可以直接写模型编号 */
   modelAliases: readonly string[];
+  /** 会话在工具里的记录在哪 */
+  transcript: TranscriptLocation | null;
 }
 
 export type AgentSpec = CliAgentSpec | AntigravityDesktopSpec;

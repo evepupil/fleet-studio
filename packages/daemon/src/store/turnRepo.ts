@@ -10,8 +10,8 @@ export function createTurnRepo(db: DatabaseSync): TurnRepo {
     `INSERT INTO session_turns (
        id, session_id, seq, prompt, status, started_at, ended_at, pid, process_image, spawned_at,
        exit_code, killed_by, final_text, input_tokens, output_tokens, cache_read_tokens,
-       cache_write_tokens, total_tokens, cost_usd, error_message, baseline_steps
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+       cache_write_tokens, total_tokens, cost_usd, error_message, baseline_steps, reported_usage_json
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
   );
   const listRunningStmt = db.prepare(
     "SELECT * FROM session_turns WHERE status = 'running' ORDER BY started_at ASC;",
@@ -49,6 +49,7 @@ export function createTurnRepo(db: DatabaseSync): TurnRepo {
         turn.usage.costUsd,
         turn.errorMessage,
         turn.baselineSteps,
+        turn.reportedUsage === null ? null : JSON.stringify(turn.reportedUsage),
       );
     },
 
@@ -69,6 +70,12 @@ export function createTurnRepo(db: DatabaseSync): TurnRepo {
       if (patch.finalText !== undefined) set("final_text", patch.finalText);
       if (patch.errorMessage !== undefined) set("error_message", patch.errorMessage);
       if (patch.baselineSteps !== undefined) set("baseline_steps", patch.baselineSteps);
+      if (patch.reportedUsage !== undefined) {
+        set(
+          "reported_usage_json",
+          patch.reportedUsage === null ? null : JSON.stringify(patch.reportedUsage),
+        );
+      }
       if (patch.usage !== undefined) {
         set("input_tokens", patch.usage.inputTokens);
         set("output_tokens", patch.usage.outputTokens);

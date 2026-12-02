@@ -19,6 +19,7 @@ import type {
   SessionRecord,
   SessionRolesResponse,
   SessionView,
+  TranscriptResponse,
   TurnRecord,
   Usage,
 } from "@fleet/core";
@@ -39,7 +40,9 @@ export type ProbeState = "idle" | "busy" | "unavailable";
 export interface TurnOutcome {
   status: "completed" | "failed" | "cancelled";
   finalText: string | null;
+  /** 工具报的用量；cumulative 为 true 时是整条会话的累计数，收尾时减去上一轮的累计数 */
   usage: Usage;
+  cumulative?: boolean;
   errorMessage: string | null;
   exitCode: number | null;
   /** 这一轮里才知道的会话编号（工具在输出里报出来的）；没有为 null */
@@ -142,6 +145,10 @@ export interface SessionsService {
   createGroup(request: CreateGroupRequest): Promise<CreateGroupResponse>;
   /** 把手动开的会话登记进名册 */
   register(request: RegisterSessionRequest): Promise<RegisterSessionResponse>;
+  /** 它在工具里的完整记录；找不到会话返回 null */
+  transcript(ref: string, limit: number): Promise<TranscriptResponse | null>;
+  /** 名册、消息、轮次有变化时回调；返回取消订阅 */
+  onChange(listener: () => void): () => void;
   /** 取发给自己的消息，可以挂着等；signal 是请求断开时的中止信号 */
   inbox(request: InboxRequest, signal: AbortSignal): Promise<InboxResponse>;
   patch(ref: string, patch: PatchSessionRequest): Promise<SessionView>;

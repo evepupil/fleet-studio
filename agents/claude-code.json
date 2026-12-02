@@ -27,20 +27,48 @@
   "sessionRef": "generated",
   "output": {
     "format": "json-object",
-    "sessionRef": { "path": "session_id" },
-    "finalText": { "path": "result" },
-    "okWhen": { "match": { "is_error": false } },
-    "errorText": [{ "path": "result" }, { "path": "subtype" }],
+    "sessionRef": {
+      "path": "session_id"
+    },
+    "finalText": {
+      "path": "result"
+    },
+    "okWhen": {
+      "match": {
+        "is_error": false
+      }
+    },
+    "errorText": [
+      {
+        "path": "result"
+      },
+      {
+        "path": "subtype"
+      }
+    ],
     "usage": {
-      "inputTokens": { "path": "usage.input_tokens" },
-      "outputTokens": { "path": "usage.output_tokens" },
-      "cacheReadTokens": { "path": "usage.cache_read_input_tokens" },
-      "cacheWriteTokens": { "path": "usage.cache_creation_input_tokens" },
-      "costUsd": { "path": "total_cost_usd" }
+      "inputTokens": {
+        "path": "usage.input_tokens"
+      },
+      "outputTokens": {
+        "path": "usage.output_tokens"
+      },
+      "cacheReadTokens": {
+        "path": "usage.cache_read_input_tokens"
+      },
+      "cacheWriteTokens": {
+        "path": "usage.cache_creation_input_tokens"
+      },
+      "costUsd": {
+        "path": "total_cost_usd"
+      }
     }
   },
   "archiveEnv": ["CLAUDE_CONFIG_DIR"],
-  "openCheck": { "args": ["agents", "--json"], "refPath": "sessionId" },
+  "openCheck": {
+    "args": ["agents", "--json"],
+    "refPath": "sessionId"
+  },
   "identityEnv": "CLAUDE_CODE_SESSION_ID",
   "markerEnv": ["CLAUDECODE", "CLAUDE_CODE_SESSION_ID"],
   "dropEnv": [
@@ -56,5 +84,11 @@
     "CLAUDE_PID",
     "CLAUDE_EFFORT"
   ],
-  "openHint": "在 {cwd} 运行：claude --resume {sessionRef}"
+  "openHint": "在 {cwd} 运行：claude --resume {sessionRef}",
+  "transcript": {
+    "format": "claude-jsonl",
+    "dir": "{env:CLAUDE_CONFIG_DIR|~/.claude}/projects",
+    "file": "{sessionRef}.jsonl",
+    "maxDepth": 1
+  }
 }

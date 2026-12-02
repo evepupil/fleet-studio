@@ -25,6 +25,7 @@ import { patchSession, removeSession, requireSession, stopSession } from "./mana
 import { registerSession } from "./register.js";
 import { createRoleStore } from "./roleStore.js";
 import { sendMessage } from "./send.js";
+import { readSessionTranscript } from "./transcriptReader.js";
 import { adoptRunningTurns, pollActiveTurns } from "./turns.js";
 import type { ProbeState, SessionsDeps, SessionsService } from "./types.js";
 import { toMessageView, toSessionView, toTurnView, type ViewLookups } from "./views.js";
@@ -51,6 +52,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
   };
   const drivers = new Map(deps.drivers ?? createDriverRegistry(factoryDeps));
 
+  const changeListeners = new Set<() => void>();
   let pending: Promise<void> | null = null;
   let tail: Promise<void> = Promise.resolve();
   const ctx: SessionsContext = {
@@ -92,6 +94,15 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
       pending = pass;
       tail = pass;
       return pass;
+    },
+    changed(): void {
+      for (const listener of changeListeners) {
+        try {
+          listener();
+        } catch (error) {
+          deps.logger.error("会话推送出错", error);
+        }
+      }
     },
     exclusive<T>(fn: () => Promise<T>): Promise<T> {
       const run = tail.then(fn);
@@ -217,6 +228,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
 
     async create(request): Promise<CreateSessionResponse> {
       const session = await createSession(ctx, request);
+      ctx.changed();
       return { session: await viewOf(session), openHint: openHintOf(session) };
     },
 
@@ -230,6 +242,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
 
     async createGroup(request) {
       const result = await createGroup(ctx, request);
+      ctx.changed();
       const sessions = [];
       for (const session of result.sessions) {
         sessions.push({ session: await viewOf(session), openHint: openHintOf(session) });
@@ -237,8 +250,26 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
       return { sessions, failed: result.failed };
     },
 
+    async transcript(ref, limit) {
+      const session = resolveSessionRef(ref, deps.repos.sessions.listAll());
+      if (session === null) {
+        return null;
+      }
+      const spec = deps.agents.catalog().find(session.agent);
+      if (spec === null) {
+        return { found: false, truncated: false, entries: [] };
+      }
+      return readSessionTranscript(spec, session, deps.homeDir, limit);
+    },
+
+    onChange(listener) {
+      changeListeners.add(listener);
+      return () => changeListeners.delete(listener);
+    },
+
     async register(request) {
       const result = await registerSession(ctx, request);
+      ctx.changed();
       return { session: await viewOf(result.session), intro: result.intro };
     },
 
@@ -260,11 +291,15 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
     },
 
     async patch(ref, patch): Promise<SessionView> {
-      return viewOf(patchSession(ctx, ref, patch));
+      const session = patchSession(ctx, ref, patch);
+      ctx.changed();
+      return viewOf(session);
     },
 
     async remove(ref): Promise<SessionView> {
-      return viewOf(removeSession(ctx, ref));
+      const session = removeSession(ctx, ref);
+      ctx.changed();
+      return viewOf(session);
     },
 
     async stopTurn(ref): Promise<SessionView> {

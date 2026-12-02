@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { TranscriptEntry } from "../agents/transcripts.js";
 import type { Usage } from "../domain/usage.js";
 import { MESSAGE_MAX_CHARS } from "../sessions/delivery.js";
 import { SESSION_NAME_MAX_CHARS } from "../sessions/naming.js";
@@ -144,6 +145,21 @@ export interface InboxResponse {
   again: string;
 }
 
+/** GET /api/sessions/:ref/transcript：它在工具里的完整记录 */
+export interface TranscriptResponse {
+  /** 找到了工具的记录文件 */
+  found: boolean;
+  /** 只给了最近的一部分 */
+  truncated: boolean;
+  entries: TranscriptEntry[];
+}
+
+/** 会话推送里每次变化发的内容：页面据此重新拉名册、消息、详情 */
+export interface SessionsChange {
+  /** 变化的序号，单调增加 */
+  seq: number;
+}
+
 export interface AgentView {
   id: string;
   label: string;
@@ -286,6 +302,11 @@ export const listSessionsQuerySchema = z.object({
   removed: z.enum(["0", "1"]).default("0"),
 });
 export type ListSessionsQuery = z.output<typeof listSessionsQuerySchema>;
+
+/** GET /api/sessions/:ref/transcript?limit= */
+export const transcriptQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(2000).default(300),
+});
 
 /** GET /api/messages?session=&with=&group=&project=&before=&limit= */
 export const listMessagesQuerySchema = z.object({

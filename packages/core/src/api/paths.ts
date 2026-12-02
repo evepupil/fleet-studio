@@ -45,6 +45,10 @@ export const API_PATHS = {
   sessionRegister: "/api/sessions/register",
   /** POST：取发给自己的消息，可以挂着等 */
   inbox: "/api/inbox",
+  /** SSE：名册、消息、轮次有变化就推一下（看板据此重新拉） */
+  sessionsStream: "/api/sessions-stream",
+  /** GET：会话在工具里的完整记录 */
+  sessionTranscript: (ref: string) => `/api/sessions/${encodeURIComponent(ref)}/transcript`,
 } as const;
 
 /**
@@ -64,6 +68,8 @@ export const SSE_EVENTS = {
   timeline: "timeline",
   /** 单苦工流：数据是 WorkerDetail */
   worker: "worker",
+  /** 会话流：数据是 SessionsChange */
+  sessions: "sessions",
 } as const;
 
 /** 服务默认端口 */

@@ -29,3 +29,30 @@ export function addUsage(a: Usage, b: Usage): Usage {
     costUsd: a.costUsd === null && b.costUsd === null ? null : (a.costUsd ?? 0) + (b.costUsd ?? 0),
   };
 }
+
+/**
+ * 工具报的是整条会话到现在的累计用量时，这一轮自己的 = 这次报的 − 上一轮报的（第四版：Codex、反重力命令行）。
+ * 没有上一轮的累计数（第一轮、或上一轮没报）就整个算这一轮的。某一项变小了（工具把会话重置了）按 0 算。
+ * 费用同理；两边有一边不知道就是不知道。
+ */
+export function usageSince(current: Usage, previous: Usage | null): Usage {
+  if (previous === null) {
+    return current;
+  }
+  const minus = (a: number, b: number): number => Math.max(0, a - b);
+  const inputTokens = minus(current.inputTokens, previous.inputTokens);
+  const outputTokens = minus(current.outputTokens, previous.outputTokens);
+  const cacheReadTokens = minus(current.cacheReadTokens, previous.cacheReadTokens);
+  const cacheWriteTokens = minus(current.cacheWriteTokens, previous.cacheWriteTokens);
+  return {
+    inputTokens,
+    outputTokens,
+    cacheReadTokens,
+    cacheWriteTokens,
+    totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
+    costUsd:
+      current.costUsd === null || previous.costUsd === null
+        ? current.costUsd
+        : Math.max(0, current.costUsd - previous.costUsd),
+  };
+}

@@ -105,7 +105,10 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
           exit = { code: null, signal: null };
         }
         const result = await readResult(turnId);
-        return toOutcome(result, exit.code, stopped);
+        return {
+          ...toOutcome(result, exit.code, stopped),
+          cumulative: spec.output.usage.cumulative,
+        };
       },
       async stop(): Promise<void> {
         stopped = true;

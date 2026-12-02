@@ -23,6 +23,8 @@ export interface SessionsContext {
   readonly inboxWaiters: InboxWaiters;
   /** 跑一遍送达泵；返回这一遍跑完的时刻 */
   pump(): Promise<void>;
+  /** 名册、消息、轮次有变化：通知看板的推送 */
+  changed(): void;
   /** 和送达泵串着跑一段（等正在跑的那一遍跑完再开始，期间不开新的一遍） */
   exclusive<T>(fn: () => Promise<T>): Promise<T>;
 }

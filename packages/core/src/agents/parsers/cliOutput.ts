@@ -62,9 +62,13 @@ export function parseOpenCheckOutput(refPath: string, stdout: string): Set<strin
 
 function readUsage(spec: CliOutputSpec, events: readonly unknown[]): Usage {
   const usage = spec.usage;
-  const inputTokens = pickCount(events, usage.inputTokens);
-  const outputTokens = pickCount(events, usage.outputTokens);
   const cacheReadTokens = pickCount(events, usage.cacheReadTokens);
+  const reportedInput = pickCount(events, usage.inputTokens);
+  // 输入数里已经含了缓存读取的，减掉，合计时缓存读取只算一遍。
+  const inputTokens = usage.inputIncludesCache
+    ? Math.max(0, reportedInput - cacheReadTokens)
+    : reportedInput;
+  const outputTokens = pickCount(events, usage.outputTokens);
   const cacheWriteTokens = pickCount(events, usage.cacheWriteTokens);
   const cost = usage.costUsd === undefined ? undefined : pickValue(events, usage.costUsd);
   return {

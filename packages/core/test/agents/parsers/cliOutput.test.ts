@@ -79,7 +79,9 @@ describe("按描述文件读 Codex 命令行的逐行事件", () => {
     expect(result.sessionRef).toBe("01a23503-a06e-7941-bbb3-8239923d502e");
     expect(result.finalText).toBe("做完了");
     expect(result.ok).toBe(true);
-    expect(result.usage.inputTokens).toBe(52157);
+    // Codex 报的输入已经含缓存读取，减掉之后合计时缓存只算一遍
+    expect(result.usage.inputTokens).toBe(52157 - 21376);
+    expect(result.usage.totalTokens).toBe(52157 + 225);
     expect(result.usage.cacheReadTokens).toBe(21376);
     expect(result.usage.outputTokens).toBe(225);
   });
