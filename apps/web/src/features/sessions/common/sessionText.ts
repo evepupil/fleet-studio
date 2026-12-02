@@ -31,3 +31,15 @@ export const WHO_LABEL: Readonly<Record<TranscriptEntry["who"], string>> = {
 export function firstLine(text: string): string {
   return text.trim().split("\n", 1)[0]?.trim() ?? "";
 }
+
+/**
+ * 一句话预览用：第一行，去掉常见的 markdown 写法——链接只留文字，
+ * 去掉行内代码的反引号、加粗和标题的符号。模型的回复常带这些，原样露出来很乱。
+ */
+export function plainPreview(text: string): string {
+  return firstLine(text)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/^#{1,6}\s+/, "");
+}

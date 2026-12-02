@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { formatClock } from "@/lib/format";
 import { sessionPath } from "../common/paths";
 import { SessionStateIcon } from "../common/SessionStateIcon";
-import { firstLine } from "../common/sessionText";
+import { plainPreview } from "../common/sessionText";
 
 /** 名册的列：忙闲 / 名字 / 编号 / 角色 / agent / 排队 / 最近一轮 / 时间；窄屏依次去掉。 */
 export const ROSTER_GRID =
@@ -18,7 +18,7 @@ function turnSummary(session: SessionView): string {
   if (turn.status === "failed" || turn.status === "cancelled") {
     return turn.errorMessage ?? "";
   }
-  return firstLine(turn.finalText ?? "");
+  return plainPreview(turn.finalText ?? "");
 }
 
 function activityAt(session: SessionView): string {
