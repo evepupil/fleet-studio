@@ -147,7 +147,16 @@
 
 `fleet --home <目录> <子命令> ...`：写在子命令前面的 `--home` 转成 `FLEET_HOME` 对整条命令生效。会话开场那段话里给出的命令就是这样写的，单独起的测试服务靠它让会话连到测试服务。
 
-### 4. 验证
+### 4. 一句话建组（M9）
+
+| 命令 | 做什么 |
+|---|---|
+| `fleet group new <组名> [--workflow] [--agent 角色=agent ...] [--model 角色=模型 ...] [--cwd] [--project] [--arg ...]` | 按工作流建齐一个组，输出每条的名字、编号、接着聊的办法；有没建成的列出原因，退出码 1 |
+| `fleet group roles` | 列出角色（带默认 agent、模型和职责第一句）和工作流（用到的角色） |
+
+`fleet session new` 的 `--agent` 改为可选（不写用角色文件里的默认），新增 `--workflow`；存档变量在没指定 agent 时把各家的都带上，由服务按选定的 agent 只留它自己的。
+
+### 5. 验证
 
 命令行层只做参数转发和排版，按测试守则不新写单测；原有测试照常通过。行为由 [服务层集成测试](服务层-会话与消息.md#5-验证方式) 和真实验证覆盖。
 
@@ -164,3 +173,4 @@
 | 2026-09-25 | 第二版实现完成：状态行和派活输出显示公共排队与排队位置，fleet pools 按优先级列出并显示启停，fleet show 拆出「池与模型」一行，fleet open 打开总览页 |
 | 2026-09-29 | 第三版界面（M7）：`fleet open` 改为打开任务看板 `/#/tasks` |
 | 2026-12-02 | 第四版（M8）：新增 `fleet sessions`、`fleet session`、`fleet messages`，`fleet send` 能给会话发消息，`--home` 可以写在子命令前面 |
+| 2026-12-02 | M9：新增 `fleet group new`、`fleet group roles`；`fleet session new` 的 `--agent` 可选、加 `--workflow` |
