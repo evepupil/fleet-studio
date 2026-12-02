@@ -51,6 +51,26 @@ describe("agent 描述文件", () => {
     expect(parsed.ok).toBe(false);
   });
 
+  it("每处模板只能用那里拿得到值的占位符", () => {
+    expect(
+      parseCliAgentFile({
+        ...MINIMAL,
+        createArgs: ["{sessionRef}", "--model", "{model}", "{prompt}"],
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseCliAgentFile({
+        ...MINIMAL,
+        sessionRef: "output",
+        createArgs: ["--id", "{sessionRef}", "{prompt}"],
+        output: { format: "json-object", sessionRef: { path: "id" } },
+      }).ok,
+    ).toBe(false);
+    expect(parseCliAgentFile({ ...MINIMAL, openHint: "demo {prompt}" }).ok).toBe(false);
+    expect(parseCliAgentFile({ ...MINIMAL, modelArgs: ["{modelArgs}"] }).ok).toBe(false);
+    expect(parseCliAgentFile({ ...MINIMAL, modelArgs: ["--model", "{model}"] }).ok).toBe(true);
+  });
+
   it("命令行类的不能声称能中途接话", () => {
     expect(parseCliAgentFile({ ...MINIMAL, midTurnDelivery: true }).ok).toBe(false);
   });

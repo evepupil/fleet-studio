@@ -15,8 +15,16 @@ import type { SessionsContext } from "./context.js";
  * 没挂着时照旧：人开着就排着，关了就用工具自己的命令送。
  */
 
+export interface InboxResult {
+  items: InboxItem[];
+  /** 同一条会话后来又挂了一条，这一条被顶替了，应该安静地退出 */
+  superseded: boolean;
+}
+
 interface InboxWaiter {
-  resolve(items: InboxItem[]): void;
+  /** 请求还连着；断开了就不再往它手里交消息，免得消息记成已送达却没人看到 */
+  alive(): boolean;
+  resolve(result: InboxResult): void;
 }
 
 /** 正挂着等消息的会话：会话编号 → 等着的那一个（同一会话后挂的顶替先挂的）。 */
@@ -51,24 +59,28 @@ function handOver(
 
 /**
  * 取发给这条会话、还排着的消息；没有并且 waitMs 大于 0 时挂着等，直到送达泵交来消息、超时或请求断开。
+ * 「先看有没有现成的」这一步和送达泵串着跑（ctx.exclusive）：不然送达泵一遍里刚读到这条消息、
+ * 正在问工具忙闲时，这里把它取走，那边又开一轮送进去，同一条就送了两次。
  */
 export async function takeInbox(
   ctx: SessionsContext,
   session: SessionRecord,
   waitMs: number,
   signal: AbortSignal,
-): Promise<InboxItem[]> {
-  const sessions = new Map(ctx.deps.repos.sessions.listAll().map((s) => [s.id, s]));
-  const queued = ctx.deps.repos.messages
-    .listQueued()
-    .filter((message) => message.toSessionId === session.id);
-  const ready = handOver(ctx, queued, sessions);
-  if (ready.length > 0 || waitMs <= 0) {
-    return ready;
+): Promise<InboxResult> {
+  const ready = await ctx.exclusive(async () => {
+    const sessions = new Map(ctx.deps.repos.sessions.listAll().map((s) => [s.id, s]));
+    const queued = ctx.deps.repos.messages
+      .listQueued()
+      .filter((message) => message.toSessionId === session.id);
+    return handOver(ctx, queued, sessions);
+  });
+  if (ready.length > 0 || waitMs <= 0 || signal.aborted) {
+    return { items: ready, superseded: false };
   }
-  return new Promise<InboxItem[]>((resolve) => {
+  return new Promise<InboxResult>((resolve) => {
     let settled = false;
-    const finish = (items: InboxItem[]): void => {
+    const finish = (result: InboxResult): void => {
       if (settled) {
         return;
       }
@@ -78,20 +90,23 @@ export async function takeInbox(
       if (ctx.inboxWaiters.get(session.id) === waiter) {
         ctx.inboxWaiters.delete(session.id);
       }
-      resolve(items);
+      resolve(result);
     };
-    const waiter: InboxWaiter = { resolve: finish };
-    const onAbort = (): void => finish([]);
-    const timer = setTimeout(() => finish([]), waitMs);
-    // 同一条会话又挂了一次：先挂的那个空手回去，以后挂的为准。
-    ctx.inboxWaiters.get(session.id)?.resolve([]);
+    const waiter: InboxWaiter = {
+      alive: () => !signal.aborted && !settled,
+      resolve: finish,
+    };
+    const onAbort = (): void => finish({ items: [], superseded: false });
+    const timer = setTimeout(() => finish({ items: [], superseded: false }), waitMs);
+    // 同一条会话又挂了一次：先挂的那个告诉它「被顶替了」，让它安静退出，不然两条会来回顶替。
+    ctx.inboxWaiters.get(session.id)?.resolve({ items: [], superseded: true });
     ctx.inboxWaiters.set(session.id, waiter);
     signal.addEventListener("abort", onAbort, { once: true });
   });
 }
 
 /**
- * 送达泵每一遍先调它：收件会话正挂着等的消息，直接交给它。返回剩下要照常送的消息。
+ * 送达泵每一遍先调它：收件会话正挂着等、并且请求还连着的，把消息直接交给它。返回剩下要照常送的消息。
  */
 export function handOverToWaiters(
   ctx: SessionsContext,
@@ -100,6 +115,11 @@ export function handOverToWaiters(
 ): MessageRecord[] {
   if (ctx.inboxWaiters.size === 0) {
     return [...queued];
+  }
+  for (const [sessionId, waiter] of [...ctx.inboxWaiters]) {
+    if (!waiter.alive()) {
+      ctx.inboxWaiters.delete(sessionId);
+    }
   }
   const rest: MessageRecord[] = [];
   const bySession = new Map<string, MessageRecord[]>();
@@ -115,7 +135,7 @@ export function handOverToWaiters(
   for (const [sessionId, messages] of bySession) {
     const waiter = ctx.inboxWaiters.get(sessionId);
     ctx.inboxWaiters.delete(sessionId);
-    waiter?.resolve(handOver(ctx, messages, sessions));
+    waiter?.resolve({ items: handOver(ctx, messages, sessions), superseded: false });
   }
   return rest;
 }

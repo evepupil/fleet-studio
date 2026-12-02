@@ -90,21 +90,33 @@ export const cliAgentFileSchema = z
     openHint: z.string().min(1),
   })
   .superRefine((spec, ctx) => {
-    const templates: Array<[string, readonly string[]]> = [
-      ["createArgs", spec.createArgs],
-      ["resumeArgs", spec.resumeArgs],
-      ["modelArgs", spec.modelArgs],
-      ["openHint", [spec.openHint]],
+    // 每一处模板只能用那里拿得到值的占位符，写错了读文件时就报，不等到运行时才炸。
+    // {model} 只在 modelArgs 里有值（没指定模型时整组不加）；第一轮还没有会话编号的工具，
+    // createArgs 里不能用 {sessionRef}；接着聊的办法只有 {sessionRef} {name} {cwd}。
+    const turnKeys =
+      spec.sessionRef === "generated"
+        ? ["sessionRef", "name", "prompt", "cwd"]
+        : ["name", "prompt", "cwd"];
+    const templates: Array<[string, readonly string[], readonly string[], boolean]> = [
+      ["createArgs", spec.createArgs, turnKeys, true],
+      ["resumeArgs", spec.resumeArgs, ["sessionRef", "name", "prompt", "cwd"], true],
+      ["modelArgs", spec.modelArgs, ["model", "name", "cwd"], false],
+      ["openHint", [spec.openHint], ["sessionRef", "name", "cwd"], false],
     ];
-    for (const [field, tokens] of templates) {
+    for (const [field, tokens, allowed, slotsAllowed] of templates) {
       for (const token of tokens) {
         if (token === "{modelArgs}" || token === "{extraArgs}") {
+          if (!slotsAllowed) {
+            ctx.addIssue({ code: "custom", message: `${field} 里不能再写 ${token}` });
+          }
           continue;
         }
         for (const match of token.matchAll(/\{([a-zA-Z]+)\}/g)) {
           const key = match[1] ?? "";
           if (!isTemplateKey(key)) {
             ctx.addIssue({ code: "custom", message: `${field} 里有不认识的占位符 {${key}}` });
+          } else if (!allowed.includes(key)) {
+            ctx.addIssue({ code: "custom", message: `${field} 里用不了 {${key}}` });
           }
         }
       }

@@ -93,6 +93,14 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
       tail = pass;
       return pass;
     },
+    exclusive<T>(fn: () => Promise<T>): Promise<T> {
+      const run = tail.then(fn);
+      tail = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
+    },
   };
 
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -242,10 +250,11 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
           sender.kind === "error" ? sender.message : "收件箱只给名册里的会话用，用户没有收件箱",
         );
       }
-      const messages = await takeInbox(ctx, sender.session, request.waitSec * 1000, signal);
+      const result = await takeInbox(ctx, sender.session, request.waitSec * 1000, signal);
       return {
         session: { id: sender.session.id, name: sender.session.name },
-        messages,
+        messages: result.items,
+        superseded: result.superseded,
         again: inboxWaitCommand(deps.cliCommand(), sender.session.id),
       };
     },

@@ -14,7 +14,8 @@ import type { Logger } from "../app/types.js";
  * 描述文件两处来源，同编号时用户的盖过仓库自带的（和角色文件同一个做法）：
  * - 仓库自带的 `agents/*.json`（Claude Code、Codex 命令行、反重力命令行）；
  * - 数据目录下的 `agents/*.json`（用户自己新接的）。
- * 服务启动时读一次；遇到不认识的 agent 编号时再读一次，新放进去的描述文件不用重启就能用。
+ * 服务启动时读一次；遇到不认识的 agent 编号时再读一次，新放进去的描述文件不用重启就能用
+ * （已经认得的编号保留启动时那一份，改内容要重启）。
  * 改坏的文件跳过并记日志，不影响别的。
  */
 export interface AgentStore {
@@ -36,7 +37,9 @@ export async function createAgentStore(
     },
     async reload(): Promise<string[]> {
       const before = new Set(current.list().map((spec) => spec.id));
-      current = createAgentCatalog(await loadSpecs(dirs, logger));
+      // 已经认得的 agent 照旧（驱动按启动时的描述建好了，改了内容要重启才生效）；
+      // 写坏或删掉的文件也不让它从目录里消失，不然拉会话进程时就不再清它那几个绑会话的变量。
+      current = createAgentCatalog([...(await loadSpecs(dirs, logger)), ...current.list()]);
       return current
         .list()
         .map((spec) => spec.id)

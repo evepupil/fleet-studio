@@ -1,10 +1,4 @@
-import {
-  type AgentView,
-  API_PATHS,
-  isWorkerId,
-  type SendMessageResponse,
-  type SubmitResponse,
-} from "@fleet/core";
+import { API_PATHS, isWorkerId, type SendMessageResponse, type SubmitResponse } from "@fleet/core";
 import { COMMON_OPTIONS, parseCommandArgs, parsePositiveMinutes } from "../args.js";
 import { createFleetClient } from "../client.js";
 import type { CommandDeps } from "../context.js";
@@ -14,6 +8,7 @@ import { describeSent } from "../format/sessions.js";
 import { formatStatusLine } from "../format/statusLine.js";
 import { resolveHome } from "../home.js";
 import { readPromptBody } from "../prompt.js";
+import { fetchAgents } from "../sessions/agents.js";
 import { collectSenderHint, isTerminal } from "../sessions/identity.js";
 import { DEFAULT_WAIT_TOTAL_TIMEOUT_SEC, waitAndReport } from "./wait.js";
 
@@ -120,7 +115,7 @@ async function sendToSession(
 ): Promise<number> {
   const daemon = await ensureDaemon(home, deps.env);
   const client = createFleetClient(daemon.baseUrl, daemon.token);
-  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
+  const agents = await fetchAgents(client);
   const response = await client.postJson<SendMessageResponse>(
     API_PATHS.messages,
     { to, content, from: collectSenderHint(deps.env, from, isTerminal(deps.stdin), agents) },

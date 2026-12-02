@@ -138,6 +138,8 @@ export interface InboxResponse {
   /** 收件的会话 */
   session: { id: string; name: string };
   messages: InboxItem[];
+  /** 同一条会话后来又挂了一条收件箱，这一条被顶替了，命令行应该安静退出 */
+  superseded: boolean;
   /** 处理完要继续等时，再挂一次的完整命令 */
   again: string;
 }

@@ -1,5 +1,4 @@
 import {
-  type AgentView,
   API_PATHS,
   type CreateSessionResponse,
   type RegisterSessionResponse,
@@ -15,6 +14,7 @@ import { renderSessionDetail, stateLabel } from "../format/sessions.js";
 import { resolveHome } from "../home.js";
 import { resolveProject } from "../project.js";
 import { readPromptBody } from "../prompt.js";
+import { fetchAgents } from "../sessions/agents.js";
 import { collectAgentEnv, collectSenderHint, isTerminal } from "../sessions/identity.js";
 
 const SESSION_HELP = `用法：fleet session <动作> [参数...]
@@ -138,7 +138,7 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
   });
 
   const client = await connect(values.home, deps);
-  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
+  const agents = await fetchAgents(client);
   const response = await client.postJson<CreateSessionResponse>(
     API_PATHS.sessions,
     {
@@ -217,7 +217,7 @@ async function runRegister(argv: readonly string[], deps: CommandDeps): Promise<
     cwd: deps.cwd,
   });
   const client = await connect(values.home, deps);
-  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
+  const agents = await fetchAgents(client);
   const response = await client.postJson<RegisterSessionResponse>(API_PATHS.sessionRegister, {
     agent: values.agent,
     ref: values.ref,

@@ -14,6 +14,20 @@ import { type AgentCatalog, FLEET_SESSION_ENV, type SessionRecord } from "@fleet
  */
 const FLEET_HOME_ENV = "FLEET_HOME";
 
+/**
+ * 不管描述文件读没读到，都要去掉的几个：会话身份和消息通道（含口令）。描述文件写坏或没读到时，
+ * 至少这几个不会传给新拉起的会话。各家完整的清单仍以描述文件为准。
+ */
+const ALWAYS_DROP = [
+  "AI_AGENT",
+  "CLAUDECODE",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CODEX_THREAD_ID",
+];
+const ALWAYS_DROP_PREFIXES = ["ANTIGRAVITY_"];
+
 export function buildSessionEnv(
   base: Readonly<Record<string, string>>,
   session: SessionRecord,
@@ -36,7 +50,10 @@ export function stripAgentEnv(
 ): Record<string, string> {
   const drop = new Set<string>(catalog.markerEnvs().map((name) => name.toUpperCase()));
   drop.add(FLEET_SESSION_ENV);
-  const prefixes: string[] = [];
+  for (const name of ALWAYS_DROP) {
+    drop.add(name);
+  }
+  const prefixes: string[] = [...ALWAYS_DROP_PREFIXES];
   for (const agent of catalog.list()) {
     if (agent.identityEnv !== null) {
       drop.add(agent.identityEnv.toUpperCase());

@@ -7,7 +7,7 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import type { FleetConfig, RuntimeId } from "@fleet/core";
 import { FleetError } from "@fleet/core";
 import { runBackgroundCommand } from "./backgroundCommand.js";
@@ -211,13 +211,19 @@ export async function findNpmBinEntry(
   packageName: string,
   binName: string,
 ): Promise<string | null> {
-  let root: string;
-  try {
-    root = await resolveNpmGlobalRoot(undefined);
-  } catch {
+  // 只认正常的 npm 包名（可带 @作用域/），不让描述文件里的名字跑出全局目录。
+  if (!/^(@[\w.-]+\/)?[\w.-]+$/.test(packageName) || packageName.includes("..")) {
     return null;
   }
-  const packageDir = join(root, ...packageName.split("/"));
+  let root: string;
+  try {
+    npmRootForAgents ??= resolveNpmGlobalRoot(undefined);
+    root = await npmRootForAgents;
+  } catch {
+    npmRootForAgents = null;
+    return null;
+  }
+  const packageDir = resolve(root, ...packageName.split("/"));
   const relativeEntry = extractBinPath(
     await readJsonFile(join(packageDir, "package.json")),
     binName,
@@ -225,6 +231,13 @@ export async function findNpmBinEntry(
   if (relativeEntry === null) {
     return null;
   }
-  const entry = join(packageDir, relativeEntry);
+  // bin 字段指到包目录外面去的不认。
+  const entry = resolve(packageDir, relativeEntry);
+  if (!entry.startsWith(packageDir + sep)) {
+    return null;
+  }
   return (await pathExists(entry)) ? entry : null;
 }
+
+/** npm 全局目录只探测一次（每一轮都要找可执行文件）。 */
+let npmRootForAgents: Promise<string> | null = null;

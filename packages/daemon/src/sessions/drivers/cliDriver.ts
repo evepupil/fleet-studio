@@ -164,6 +164,12 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
       if (spec.sessionRef === "generated" && session.agentRef === null) {
         throw new FleetError("internal", `会话 ${session.id} 缺少工具里的会话编号`);
       }
+      if (!input.isFirst && session.agentRef === null) {
+        throw new FleetError(
+          "conflict",
+          "这条会话在工具里的编号还没拿到（第一轮可能没成功），续不上；移出名册重建一条",
+        );
+      }
       const env = await sessionEnv(session);
       const command = await resolveCommand(env);
       const args = buildCliTurnArgs(spec, {

@@ -1,10 +1,11 @@
-import { type AgentView, API_PATHS, INBOX_WAIT_MAX_SECONDS, type InboxResponse } from "@fleet/core";
+import { API_PATHS, INBOX_WAIT_MAX_SECONDS, type InboxResponse } from "@fleet/core";
 import { COMMON_OPTIONS, parseCommandArgs } from "../args.js";
 import { createFleetClient } from "../client.js";
 import type { CommandDeps } from "../context.js";
 import { ensureDaemon } from "../daemon/discover.js";
 import { EXIT_CODE } from "../errors.js";
 import { resolveHome } from "../home.js";
+import { fetchAgents } from "../sessions/agents.js";
 import { collectSenderHint, isTerminal } from "../sessions/identity.js";
 
 const INBOX_OPTIONS = {
@@ -36,7 +37,7 @@ export async function runInboxCommand(argv: readonly string[], deps: CommandDeps
   }
   const daemon = await ensureDaemon(resolveHome(values.home, deps.env), deps.env);
   const client = createFleetClient(daemon.baseUrl, daemon.token);
-  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
+  const agents = await fetchAgents(client);
   const me = collectSenderHint(deps.env, values.from, isTerminal(deps.stdin), agents);
   const waitSec = values.wait === true ? INBOX_WAIT_MAX_SECONDS : 0;
 
@@ -47,6 +48,11 @@ export async function runInboxCommand(argv: readonly string[], deps: CommandDeps
       { me, waitSec },
       { timeoutMs: (waitSec + 15) * 1000 },
     );
+    // 这条会话后来又挂了一条收件箱，由那条接着等，这一条安静退出。
+    if (response.superseded) {
+      deps.io.stdout("另一条收件箱命令接着在等，这一条退出");
+      return EXIT_CODE.ok;
+    }
     if (values.json === true) {
       if (response.messages.length > 0 || values.wait !== true) {
         deps.io.stdout(JSON.stringify(response, null, 2));

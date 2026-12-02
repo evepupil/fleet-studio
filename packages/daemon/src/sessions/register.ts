@@ -133,18 +133,20 @@ async function identify(
       "认不出这是哪个工具的哪条会话：在那条会话里运行这条命令，或者用 --agent 和 --ref 写明",
     );
   }
+  // 能分辨的驱动说「是我的」就选它；说「不是我的」就排除它；分辨不了的留着。
   let picked = candidates;
   if (candidates.length > 1) {
     const owned: typeof candidates = [];
+    const unknown: typeof candidates = [];
     for (const item of candidates) {
       const driver = await ctx.driverFor(item.agent);
-      if ((await driver?.owns?.(item.ref)) === true) {
+      if (driver?.owns === undefined) {
+        unknown.push(item);
+      } else if (await driver.owns(item.ref)) {
         owned.push(item);
       }
     }
-    if (owned.length > 0) {
-      picked = owned;
-    }
+    picked = owned.length > 0 ? owned : unknown;
   }
   const [only] = picked;
   if (only === undefined || picked.length > 1) {

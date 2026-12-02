@@ -103,6 +103,21 @@ describe("手动开的会话登记与收件箱（第四版 M11）", () => {
     expect(callsFor(harness, MANUAL_REF)).toEqual([]);
   });
 
+  it("同一条会话挂了两条收件箱：先挂的被顶替、安静返回，消息交给后挂的", async () => {
+    const manual = (await registerSession(harness, insideClaude(MANUAL_REF), { name: "手动-丁" }))
+      .body.session;
+    const first = inbox(harness, insideClaude(MANUAL_REF), 20);
+    await sleep(200);
+    const second = inbox(harness, insideClaude(MANUAL_REF), 20);
+    const replaced = await first;
+    expect(replaced.body.superseded).toBe(true);
+    expect(replaced.body.messages).toEqual([]);
+    await postMessage(harness, manual.id, "给后挂的", FROM_USER);
+    const got = await second;
+    expect(got.body.superseded).toBe(false);
+    expect(got.body.messages).toHaveLength(1);
+  });
+
   it("用户没有收件箱", async () => {
     const got = await inbox(harness, FROM_USER);
     expect(got.status).toBe(400);

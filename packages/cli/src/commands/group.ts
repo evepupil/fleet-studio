@@ -1,9 +1,4 @@
-import {
-  type AgentView,
-  API_PATHS,
-  type CreateGroupResponse,
-  type SessionRolesResponse,
-} from "@fleet/core";
+import { API_PATHS, type CreateGroupResponse, type SessionRolesResponse } from "@fleet/core";
 import { COMMON_OPTIONS, parseCommandArgs } from "../args.js";
 import { createFleetClient } from "../client.js";
 import type { CommandDeps } from "../context.js";
@@ -11,6 +6,7 @@ import { ensureDaemon } from "../daemon/discover.js";
 import { CliUsageError, EXIT_CODE } from "../errors.js";
 import { resolveHome } from "../home.js";
 import { resolveProject } from "../project.js";
+import { fetchAgents } from "../sessions/agents.js";
 import { collectAgentEnv } from "../sessions/identity.js";
 
 const GROUP_HELP = `用法：fleet group <动作> [参数...]
@@ -85,7 +81,7 @@ async function runNew(argv: readonly string[], deps: CommandDeps): Promise<numbe
   });
   const daemon = await ensureDaemon(resolveHome(values.home, deps.env), deps.env);
   const client = createFleetClient(daemon.baseUrl, daemon.token);
-  const agents = await client.getJson<AgentView[]>(API_PATHS.agents);
+  const agents = await fetchAgents(client);
   const response = await client.postJson<CreateGroupResponse>(
     API_PATHS.groups,
     {
