@@ -82,10 +82,16 @@ export function buildInboxHint(cli: string, id: string): string {
   ].join("\n");
 }
 
-/** 第一轮的全文：开场一段，加上发起者给的第一句话（可以没有）。 */
+/**
+ * 没有第一句话时接在开场后面，只交代现状。M9 实测：不说的话，新建的会话第一轮会自己去翻工作区、
+ * 找派活的会话要规格，在大仓库和贵模型上这一轮很贵，派活的会话也被提前叫醒一次。
+ */
+export const NO_TASK_YET = "现在还没有交给你的任务。";
+
+/** 第一轮的全文：开场一段，加上发起者给的第一句话；没有第一句话时说明还没有任务。 */
 export function buildFirstTurnPrompt(intro: string, firstMessage: string | null): string {
   if (firstMessage === null || firstMessage.trim() === "") {
-    return intro;
+    return `${intro}\n\n${NO_TASK_YET}`;
   }
   return `${intro}\n\n${firstMessage}`;
 }

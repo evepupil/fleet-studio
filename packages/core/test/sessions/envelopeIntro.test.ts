@@ -45,8 +45,8 @@ describe("buildFirstTurnPrompt", () => {
   it("有第一句话时接在开场后面隔一个空行", () => {
     expect(buildFirstTurnPrompt("开场", "开工")).toBe("开场\n\n开工");
   });
-  it("没有或只有空白时只送开场", () => {
-    expect(buildFirstTurnPrompt("开场", null)).toBe("开场");
-    expect(buildFirstTurnPrompt("开场", "  \n")).toBe("开场");
+  it("没有或只有空白时，开场后面说明现在还没有任务", () => {
+    expect(buildFirstTurnPrompt("开场", null)).toBe("开场\n\n现在还没有交给你的任务。");
+    expect(buildFirstTurnPrompt("开场", "  \n")).toBe("开场\n\n现在还没有交给你的任务。");
   });
 });
