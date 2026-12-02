@@ -1,7 +1,13 @@
 import { isFleetError } from "@fleet/core";
 import { describe, expect, it } from "vitest";
-import { createProjectRepo, createWorkerRepo, openDatabase } from "../../src/store/index.js";
+import {
+  createProjectRepo,
+  createSessionRepo,
+  createWorkerRepo,
+  openDatabase,
+} from "../../src/store/index.js";
 import { createProjectRecord, createWorkerRecord } from "./factories.js";
+import { createSessionRecord } from "./sessionFactories.js";
 
 describe("projectRepo", () => {
   it("get：不存在的 key 返回 null", () => {
@@ -72,6 +78,19 @@ describe("projectRepo", () => {
     expect(projects.get("old-orphan")).toBeNull();
     expect(projects.get("old-with-worker")).not.toBeNull();
     expect(projects.get("new-orphan")).not.toBeNull();
+  });
+
+  it("deleteOrphansCreatedBefore：名册里还有会话挂着的项目不删（会话表引用项目，删了会撞外键）", () => {
+    const db = openDatabase(":memory:");
+    const projects = createProjectRepo(db);
+    const sessions = createSessionRepo(db);
+    projects.insert(
+      createProjectRecord({ key: "old-with-session", createdAt: "2026-01-01T00:00:00.000Z" }),
+    );
+    sessions.insert(createSessionRecord({ id: "s1", projectKey: "old-with-session" }));
+
+    expect(projects.deleteOrphansCreatedBefore("2026-02-01T00:00:00.000Z")).toBe(0);
+    expect(projects.get("old-with-session")).not.toBeNull();
   });
 
   it("损坏记录：color_index 不是整数时读出抛中文错误", () => {
