@@ -1,0 +1,263 @@
+import {
+  type AgentView,
+  type CreateSessionResponse,
+  FleetError,
+  findAgent,
+  type ListMessagesQuery,
+  type ListSessionsQuery,
+  listAgents,
+  type MessageView,
+  normalizeProjectPath,
+  projectKeyOf,
+  renderOpenHint,
+  resolveSessionRef,
+  type SessionDetail,
+  type SessionRecord,
+  type SessionView,
+} from "@fleet/core";
+import { activeTurnOf, type SessionsContext } from "./context.js";
+import { createSession } from "./create.js";
+import { deliverQueued } from "./delivery.js";
+import { createDriverRegistry } from "./drivers/registry.js";
+import { patchSession, removeSession, requireSession, stopSession } from "./manage.js";
+import { sendMessage } from "./send.js";
+import { adoptRunningTurns, pollActiveTurns } from "./turns.js";
+import type { ProbeState, SessionsDeps, SessionsService } from "./types.js";
+import { toMessageView, toSessionView, toTurnView, type ViewLookups } from "./views.js";
+
+const DEFAULT_POLL_MS = 1000;
+const DETAIL_TURNS = 20;
+const DETAIL_MESSAGES = 50;
+
+/**
+ * 会话名册与互发消息的服务（需求设计第十一节 W1、W2、W5；模块设计 服务层-会话与消息）。
+ * 这个文件只管组装和查询，具体规则分在 create、send、manage、turns、delivery 几个文件里。
+ */
+export function createSessionsService(deps: SessionsDeps): SessionsService {
+  const now = deps.now ?? Date.now;
+  const drivers =
+    deps.drivers ??
+    createDriverRegistry({
+      host: deps.host,
+      config: deps.config,
+      logger: deps.logger,
+      home: deps.home,
+      homeDir: deps.homeDir,
+      platform: deps.platform,
+      now,
+    });
+
+  let pending: Promise<void> | null = null;
+  let tail: Promise<void> = Promise.resolve();
+  const ctx: SessionsContext = {
+    deps,
+    now,
+    drivers,
+    active: new Map(),
+    starting: new Set(),
+    // 送达泵一遍一遍串着跑；已经排上还没开始的那一遍可以合并，正在跑的那一遍之后再排一遍。
+    pump(): Promise<void> {
+      if (pending !== null) {
+        return pending;
+      }
+      const pass = tail.then(async () => {
+        pending = null;
+        try {
+          await deliverQueued(ctx);
+        } catch (error) {
+          deps.logger.error("送达消息出错", error);
+        }
+      });
+      pending = pass;
+      tail = pass;
+      return pass;
+    },
+  };
+
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let polling: Promise<void> | null = null;
+
+  function lookups(): ViewLookups {
+    return {
+      projects: new Map(deps.repos.projects.list().map((project) => [project.key, project])),
+      sessions: new Map(deps.repos.sessions.listAll().map((session) => [session.id, session])),
+    };
+  }
+
+  async function probeAll(sessions: readonly SessionRecord[]): Promise<Map<string, ProbeState>> {
+    const result = new Map<string, ProbeState>();
+    const byAgent = new Map<string, SessionRecord[]>();
+    for (const session of sessions) {
+      if (session.removedAt !== null || activeTurnOf(ctx, session.id) !== null) {
+        continue;
+      }
+      const list = byAgent.get(session.agent) ?? [];
+      list.push(session);
+      byAgent.set(session.agent, list);
+    }
+    for (const [agentId, list] of byAgent) {
+      try {
+        const states =
+          (await drivers.get(agentId)?.probe(list, false)) ?? new Map<string, ProbeState>();
+        for (const [id, state] of states) {
+          result.set(id, state);
+        }
+      } catch (error) {
+        deps.logger.warn(
+          `查会话忙闲失败：${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+    return result;
+  }
+
+  async function views(sessions: readonly SessionRecord[]): Promise<SessionView[]> {
+    const { projects } = lookups();
+    const probes = await probeAll(sessions);
+    const queued = deps.repos.messages.queuedCounts();
+    return sessions.map((session) =>
+      toSessionView({
+        session,
+        project: projects.get(session.projectKey),
+        fleetBusy: activeTurnOf(ctx, session.id) !== null || ctx.starting.has(session.id),
+        probe: probes.get(session.id),
+        queuedCount: queued.get(session.id) ?? 0,
+        lastTurn: deps.repos.turns.listBySession(session.id, 1)[0] ?? null,
+      }),
+    );
+  }
+
+  async function viewOf(session: SessionRecord): Promise<SessionView> {
+    const [view] = await views([session]);
+    if (view === undefined) {
+      throw new FleetError("internal", "拼会话视图失败");
+    }
+    return view;
+  }
+
+  function openHintOf(session: SessionRecord): string {
+    const spec = findAgent(session.agent);
+    return spec === null ? "" : renderOpenHint(spec, session);
+  }
+
+  function projectKeyFor(path: string): string {
+    return projectKeyOf(normalizeProjectPath(path, deps.platform), deps.platform);
+  }
+
+  return {
+    agents(): AgentView[] {
+      return listAgents().map((agent) => ({
+        id: agent.id,
+        label: agent.label,
+        kind: agent.kind,
+        midTurnDelivery: agent.midTurnDelivery,
+      }));
+    },
+
+    async list(query: ListSessionsQuery): Promise<SessionView[]> {
+      const sessions = deps.repos.sessions.list({
+        includeRemoved: query.removed === "1",
+        ...(query.project !== undefined ? { projectKey: projectKeyFor(query.project) } : {}),
+        ...(query.group !== undefined ? { groupName: query.group } : {}),
+      });
+      return views(sessions);
+    },
+
+    async get(ref: string): Promise<SessionDetail | null> {
+      const session = resolveSessionRef(ref, deps.repos.sessions.listAll());
+      if (session === null) {
+        return null;
+      }
+      const all = lookups();
+      return {
+        session: await viewOf(session),
+        openHint: openHintOf(session),
+        turns: deps.repos.turns.listBySession(session.id, DETAIL_TURNS).map(toTurnView),
+        messages: deps.repos.messages
+          .query({ involving: [session.id], limit: DETAIL_MESSAGES })
+          .map((message) => toMessageView(message, all)),
+      };
+    },
+
+    async create(request): Promise<CreateSessionResponse> {
+      const session = await createSession(ctx, request);
+      return { session: await viewOf(session), openHint: openHintOf(session) };
+    },
+
+    async patch(ref, patch): Promise<SessionView> {
+      return viewOf(patchSession(ctx, ref, patch));
+    },
+
+    async remove(ref): Promise<SessionView> {
+      return viewOf(removeSession(ctx, ref));
+    },
+
+    async stopTurn(ref): Promise<SessionView> {
+      return viewOf(await stopSession(ctx, ref));
+    },
+
+    async send(request) {
+      const message = await sendMessage(ctx, request);
+      return { message: toMessageView(message, lookups()) };
+    },
+
+    messages(query: ListMessagesQuery): MessageView[] {
+      const all = lookups();
+      const list = [...all.sessions.values()];
+      const base = {
+        limit: query.limit,
+        ...(query.before !== undefined ? { before: query.before } : {}),
+      };
+      let records: ReturnType<typeof deps.repos.messages.query>;
+      if (query.session !== undefined) {
+        const session = requireSession(ctx, query.session, true);
+        if (query.with !== undefined) {
+          const other = requireSession(ctx, query.with, true);
+          records = deps.repos.messages.query({ ...base, between: [session.id, other.id] });
+        } else {
+          records = deps.repos.messages.query({ ...base, involving: [session.id] });
+        }
+      } else if (query.group !== undefined || query.project !== undefined) {
+        const projectKey = query.project === undefined ? undefined : projectKeyFor(query.project);
+        const ids = list
+          .filter(
+            (session) =>
+              (projectKey === undefined || session.projectKey === projectKey) &&
+              (query.group === undefined || session.groupName === query.group),
+          )
+          .map((session) => session.id);
+        records = deps.repos.messages.query({ ...base, involving: ids });
+      } else {
+        records = deps.repos.messages.query(base);
+      }
+      return records.map((message) => toMessageView(message, all));
+    },
+
+    async start(): Promise<void> {
+      adoptRunningTurns(ctx);
+      timer = setInterval(() => {
+        if (polling !== null) {
+          return;
+        }
+        polling = pollActiveTurns(ctx)
+          .then(() => ctx.pump())
+          .catch((error: unknown) => deps.logger.error("会话轮询出错", error))
+          .finally(() => {
+            polling = null;
+          });
+      }, deps.pollIntervalMs ?? DEFAULT_POLL_MS);
+      void ctx.pump();
+    },
+
+    async shutdown(): Promise<void> {
+      if (timer !== null) {
+        clearInterval(timer);
+        timer = null;
+      }
+      await polling;
+      await tail;
+      // 不结束任何会话进程：下次启动时接管。
+      ctx.active.clear();
+    },
+  };
+}

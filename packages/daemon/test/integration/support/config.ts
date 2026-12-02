@@ -6,7 +6,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FleetConfigInput } from "@fleet/core";
-import { fakeOpencodeCommand, fakePiCommand } from "@fleet/testkit";
+import { fakeClaudeCommand, fakeOpencodeCommand, fakePiCommand } from "@fleet/testkit";
 
 export const TEST_POOL_ID = "test-pool";
 export const TEST_ROLE_ID = "worker";
@@ -36,6 +36,8 @@ export interface TestConfigOptions {
   perProjectCap?: number | null;
   /** 多池调度测试可覆盖默认单池配置 */
   pools?: FleetConfigInput["pools"];
+  /** 第四版：同时最多跑几个会话进程，默认 4 */
+  maxRunningTurns?: number;
 }
 
 export function buildTestConfig(options: TestConfigOptions): FleetConfigInput {
@@ -59,6 +61,12 @@ export function buildTestConfig(options: TestConfigOptions): FleetConfigInput {
     runtimes: {
       pi: { command: fakePiCommand() },
       opencode: { command: fakeOpencodeCommand() },
+    },
+    // 第四版：Claude Code 一律指向假 Claude Code，集成测试绝不会拉起真的。
+    sessions: {
+      maxRunningTurns: options.maxRunningTurns ?? 4,
+      cliCommand: "fleet",
+      agents: { "claude-code": { command: fakeClaudeCommand() } },
     },
   };
 }

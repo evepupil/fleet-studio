@@ -17,6 +17,7 @@ import { createTempDir, removeTempDir } from "./tempDir.js";
 const REPO_ROOT = fileURLToPath(new URL("../../../../../", import.meta.url));
 
 const FAKE_TRACE_ENV_VAR = "FLEET_FAKE_TRACE";
+const FAKE_CLAUDE_STATE_ENV_VAR = "FAKE_CLAUDE_STATE";
 
 // 项目开了 noPropertyAccessFromIndexSignature，process.env 不能用点号读写字段；但方括号
 // 配字符串字面量又会被 biome 的 useLiteralKeys 规则要求"简化"回点号，两条规则正好相反。
@@ -39,6 +40,8 @@ export interface Harness {
   readonly traceFile: string;
   /** 默认已经建好的项目目录，大多数用例可以直接当 projectPath/cwd 用。 */
   readonly projectDir: string;
+  /** 假 Claude Code 的状态目录（FAKE_CLAUDE_STATE 指向它），读调用记录、写「人正开着」用。 */
+  readonly fakeClaudeState: string;
   port(): number;
   token(): string;
   /** 不需要令牌的只读接口。 */
@@ -69,6 +72,9 @@ export async function startHarness(options: TestConfigOptions): Promise<Harness>
   // 必须在 startDaemon 之前设置：服务拉起的苦工继承当前进程此刻的环境变量
   // （processHost.workerEnv() 只在第一次用到时取一次快照并缓存，见任务书写法要求）。
   writeEnvVar(FAKE_TRACE_ENV_VAR, traceFile);
+  const fakeClaudeState = join(home, "fake-claude");
+  const previousClaudeState = readEnvVar(FAKE_CLAUDE_STATE_ENV_VAR);
+  writeEnvVar(FAKE_CLAUDE_STATE_ENV_VAR, fakeClaudeState);
 
   await writeTestConfig(home, buildTestConfig(options));
 
@@ -86,6 +92,7 @@ export async function startHarness(options: TestConfigOptions): Promise<Harness>
     home,
     traceFile,
     projectDir,
+    fakeClaudeState,
     port: () => daemon.port,
     token: () => daemon.token,
     fetch: (path, init) => doFetch(path, init),
@@ -111,6 +118,11 @@ export async function startHarness(options: TestConfigOptions): Promise<Harness>
         clearEnvVar(FAKE_TRACE_ENV_VAR);
       } else {
         writeEnvVar(FAKE_TRACE_ENV_VAR, previousTrace);
+      }
+      if (previousClaudeState === undefined) {
+        clearEnvVar(FAKE_CLAUDE_STATE_ENV_VAR);
+      } else {
+        writeEnvVar(FAKE_CLAUDE_STATE_ENV_VAR, previousClaudeState);
       }
       await removeTempDir(home);
     },

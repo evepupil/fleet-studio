@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 // dist/index.js 都在 packages/testkit/ 下同一层深度，"../bin/xxx.mjs" 从两边出发都能找到。
 const FAKE_PI_SCRIPT = fileURLToPath(new URL("../bin/fake-pi.mjs", import.meta.url));
 const FAKE_OPENCODE_SCRIPT = fileURLToPath(new URL("../bin/fake-opencode.mjs", import.meta.url));
+const FAKE_CLAUDE_SCRIPT = fileURLToPath(new URL("../bin/fake-claude.mjs", import.meta.url));
 
 /** 假 pi 的启动命令：直接写进配置的 `runtimes.pi.command`。 */
 export function fakePiCommand(): string[] {
@@ -21,6 +22,62 @@ export function fakePiCommand(): string[] {
 /** 假 opencode 的启动命令：直接写进配置的 `runtimes.opencode.command`。 */
 export function fakeOpencodeCommand(): string[] {
   return [process.execPath, FAKE_OPENCODE_SCRIPT];
+}
+
+/**
+ * 假 Claude Code 的启动命令：写进配置的 `sessions.agents["claude-code"].command`。
+ * 状态目录由环境变量 FAKE_CLAUDE_STATE 指定（见 bin/fake-claude.mjs 开头的说明）。
+ */
+export function fakeClaudeCommand(): string[] {
+  return [process.execPath, FAKE_CLAUDE_SCRIPT];
+}
+
+/** 假 Claude Code 每次被调用记下的一行。 */
+export interface FakeClaudeCall {
+  readonly at: number;
+  readonly pid: number;
+  readonly sessionRef: string | null;
+  readonly resume: boolean;
+  readonly name: string | null;
+  readonly model: string | null;
+  readonly prompt: string;
+  readonly fleetSessionId: string | null;
+  readonly archive: string | null;
+}
+
+/** 读假 Claude Code 的调用记录；还没有记录时返回空数组。 */
+export function readFakeClaudeCalls(stateDir: string): FakeClaudeCall[] {
+  let content: string;
+  try {
+    content = readFileSync(`${stateDir}/calls.jsonl`, "utf8");
+  } catch {
+    return [];
+  }
+  const calls: FakeClaudeCall[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    if (line.trim() === "") {
+      continue;
+    }
+    try {
+      const parsed: unknown = JSON.parse(line);
+      if (isRecord(parsed)) {
+        calls.push({
+          at: readNumber(parsed, "at") ?? 0,
+          pid: readNumber(parsed, "pid") ?? 0,
+          sessionRef: readString(parsed, "sessionRef") ?? null,
+          resume: getUnknown(parsed, "resume") === true,
+          name: readString(parsed, "name") ?? null,
+          model: readString(parsed, "model") ?? null,
+          prompt: readString(parsed, "prompt") ?? "",
+          fleetSessionId: readString(parsed, "fleetSessionId") ?? null,
+          archive: readString(parsed, "archive") ?? null,
+        });
+      }
+    } catch {
+      // 半行（进程正写着）跳过
+    }
+  }
+  return calls;
 }
 
 /** scenarioPrompt 的可选项；字段含义见模块设计文档第 3.1 节的标记表。 */

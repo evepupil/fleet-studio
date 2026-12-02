@@ -3,12 +3,14 @@ import type { HttpBindings } from "@hono/node-server";
 import { Hono } from "hono";
 import type { Logger } from "../app/types.js";
 import type { FleetService } from "../engine/service.js";
+import type { SessionsService } from "../sessions/types.js";
 import { installErrorHandling, sendError } from "./errors.js";
 import { hostGuard, originGuard } from "./guards.js";
 import { registerHealthRoutes } from "./routes/health.js";
 import { registerPoolsRoutes } from "./routes/pools.js";
 import { registerProjectsRoutes } from "./routes/projects.js";
 import { registerRolesRoutes } from "./routes/roles.js";
+import { registerSessionsRoutes } from "./routes/sessions.js";
 import { registerShutdownRoutes } from "./routes/shutdown.js";
 import { registerSnapshotRoutes } from "./routes/snapshot.js";
 import { registerStatsRoutes } from "./routes/stats.js";
@@ -26,6 +28,11 @@ export type HttpApp = Hono<HttpEnv>;
 
 export interface HttpAppDeps {
   service: FleetService;
+  /**
+   * 第四版：会话名册与消息。服务装配时一定会给；只测苦工接口的测试可以不给，
+   * 不给就不挂 /api/sessions、/api/messages、/api/agents 这几组路由。
+   */
+  sessions?: SessionsService;
   /** 会改变状态的接口要校验的命令行令牌（写在 daemon.json 里）。 */
   token: string;
   /**
@@ -60,6 +67,9 @@ export function createHttpApp(deps: HttpAppDeps): HttpApp {
   registerStatsRoutes(app, deps);
   registerTasksRoutes(app, deps);
   registerProjectsRoutes(app, deps);
+  if (deps.sessions !== undefined) {
+    registerSessionsRoutes(app, { ...deps, sessions: deps.sessions });
+  }
   registerShutdownRoutes(app, deps);
 
   // 走到这里说明前面所有具体的 /api/... 路由都没匹配上：按规格统一 404。

@@ -17,7 +17,10 @@ import {
   startHttpServer,
 } from "../http/index.js";
 import { createProcessHost, isProcessAlive } from "../process/index.js";
+import { createSessionsService } from "../sessions/service.js";
+import type { SessionsService } from "../sessions/types.js";
 import { createRepos } from "../store/index.js";
+import { defaultSessionCliCommand } from "./cliCommand.js";
 import { readDaemonInfo, removeDaemonInfoIfOwned, writeDaemonInfo } from "./daemonInfo.js";
 import { createFileLogger } from "./logger.js";
 import { resolveDaemonPaths } from "./paths.js";
@@ -110,6 +113,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<DaemonHa
   // 分别赋值，失败时按"已经创建成功的部分"清理，避免 HTTP 还在监听、daemon.json 还留着，
   // 导致同一进程里再次 startDaemon 被单实例检测误判成"服务已在运行"。
   let engine: ReturnType<typeof createEngine> | null = null;
+  let sessions: SessionsService | null = null;
   let httpHandle: HttpServerHandle | null = null;
 
   try {
@@ -145,8 +149,25 @@ export async function startDaemon(options: StartDaemonOptions): Promise<DaemonHa
       },
     });
 
+    const fallbackCli = defaultSessionCliCommand(options.repoRoot, paths.home, homedir());
+    sessions = createSessionsService({
+      repos,
+      host,
+      config,
+      logger,
+      home: paths.home,
+      platform: process.platform === "win32" ? "win32" : "posix",
+      homeDir: homedir(),
+      cliCommand: () => config.current().sessions.cliCommand ?? fallbackCli,
+    });
+
+    // 先接上上次没跑完的会话轮次再开 HTTP：不然重启后马上来一条消息，送达泵会以为
+    // 那条会话空闲，在同一条会话上再开一个进程（评审 2026-12-02 第 1 条）。
+    await sessions.start();
+
     const app = createHttpApp({
       service: engine,
+      sessions,
       token,
       dashboardToken,
       getPort,
@@ -173,6 +194,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<DaemonHa
     async function performStop(): Promise<void> {
       // engine/httpHandle 在闭包里被当作可能为 null 的类型（供失败清理复用同一对变量），
       // 但 performStop 只会通过下面返回的 stop() 调用，届时两者必然已经赋值成功。
+      await sessions?.shutdown();
       await engine?.stop();
       await httpHandle?.close();
       repos.close();
@@ -200,6 +222,13 @@ export async function startDaemon(options: StartDaemonOptions): Promise<DaemonHa
     // 按"引擎停止（如已创建）→ HTTP 关闭（如已监听）→ 删自己写的 daemon.json（如已写）→
     // 数据库关闭 → 配置关闭"顺序清理已经装配成功的部分；每一步单独兜住异常，不让某一步
     // 的清理失败连带影响后面几步，最后抛出的是原始错误，不是清理过程里的错误。
+    if (sessions !== null) {
+      try {
+        await sessions.shutdown();
+      } catch (cleanupError) {
+        logger.error("装配失败后停会话服务出错", cleanupError);
+      }
+    }
     if (engine !== null) {
       try {
         await engine.stop();
