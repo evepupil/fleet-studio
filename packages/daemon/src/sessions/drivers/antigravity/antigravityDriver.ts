@@ -145,6 +145,10 @@ export function createAntigravityDriver(deps: AntigravityDriverDeps): AgentDrive
       return started(session.agentRef, baseline, deps.now());
     },
 
+    async preflight(cwd: string): Promise<void> {
+      await client.ensureReady(cwd);
+    },
+
     async deliverMidTurn(session: SessionRecord, prompt: string): Promise<void> {
       if (session.agentRef === null) {
         throw new FleetError("conflict", "对话还没建好");

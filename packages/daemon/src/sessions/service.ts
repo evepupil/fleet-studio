@@ -19,7 +19,9 @@ import { activeTurnOf, type SessionsContext } from "./context.js";
 import { createSession } from "./create.js";
 import { deliverQueued } from "./delivery.js";
 import { createDriverRegistry } from "./drivers/registry.js";
+import { createGroup } from "./group.js";
 import { patchSession, removeSession, requireSession, stopSession } from "./manage.js";
+import { createRoleStore } from "./roleStore.js";
 import { sendMessage } from "./send.js";
 import { adoptRunningTurns, pollActiveTurns } from "./turns.js";
 import type { ProbeState, SessionsDeps, SessionsService } from "./types.js";
@@ -53,6 +55,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
     deps,
     now,
     drivers,
+    roles: createRoleStore(deps.home, deps.builtinRoot),
     active: new Map(),
     starting: new Set(),
     // 送达泵一遍一遍串着跑；已经排上还没开始的那一遍可以合并，正在跑的那一遍之后再排一遍。
@@ -182,6 +185,23 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
     async create(request): Promise<CreateSessionResponse> {
       const session = await createSession(ctx, request);
       return { session: await viewOf(session), openHint: openHintOf(session) };
+    },
+
+    async sessionRoles() {
+      const [roles, workflows] = await Promise.all([ctx.roles.roles(), ctx.roles.workflows()]);
+      return {
+        roles: roles.map((role) => ({ ...role })),
+        workflows: workflows.map((workflow) => ({ ...workflow })),
+      };
+    },
+
+    async createGroup(request) {
+      const result = await createGroup(ctx, request);
+      const sessions = [];
+      for (const session of result.sessions) {
+        sessions.push({ session: await viewOf(session), openHint: openHintOf(session) });
+      }
+      return { sessions, failed: result.failed };
     },
 
     async patch(ref, patch): Promise<SessionView> {

@@ -88,3 +88,26 @@ export function callsFor(harness: Harness, agentRef: string): FakeClaudeCall[] {
     (call) => call.sessionRef === agentRef,
   );
 }
+
+export interface GroupOptions {
+  workflow?: string;
+  agents?: Record<string, string>;
+  models?: Record<string, string>;
+}
+
+/** 一句话建组；返回状态码和响应体，冲突的情况也要能断言。 */
+export async function createGroup(harness: Harness, groupName: string, options: GroupOptions = {}) {
+  const response = await harness.fetchWithToken(API_PATHS.groups, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      projectPath: harness.projectDir,
+      cwd: harness.projectDir,
+      groupName,
+      ...(options.workflow === undefined ? {} : { workflow: options.workflow }),
+      ...(options.agents === undefined ? {} : { agents: options.agents }),
+      ...(options.models === undefined ? {} : { models: options.models }),
+    }),
+  });
+  return { status: response.status, body: await readJsonBody(response) };
+}

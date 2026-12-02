@@ -1,20 +1,9 @@
-import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
 import {
-  buildFirstTurnPrompt,
-  buildSessionIntro,
   type CreateSessionRequest,
-  createSessionId,
   defaultSessionName,
   FleetError,
-  findAgent,
   formatEnvelope,
-  listAgents,
-  normalizeProjectPath,
-  type ProjectRecord,
-  pickColorIndex,
   projectKeyOf,
-  projectNameOf,
   resolveSender,
   type SessionRecord,
   uniqueSessionName,
@@ -22,14 +11,23 @@ import {
 } from "@fleet/core";
 import type { SessionsContext } from "./context.js";
 import { assertMessageFits } from "./send.js";
-import { startTurn } from "./turns.js";
+import {
+  preflightAgent,
+  projectFor,
+  requireAgent,
+  resolveDirs,
+  sessionFromDraft,
+  startFirstTurn,
+  uniqueSessionId,
+} from "./sessionSetup.js";
 
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const MAX_ID_ATTEMPTS = 50;
+/** 没指定 agent、角色文件里也没写时用它。 */
+export const FALLBACK_AGENT = "claude-code";
 
 /**
- * 新建一条会话（需求 W1、W4）：在指定的 agent 里建好、起好名字、登记进名册，第一轮送进去开场那段话
- * （它叫什么、编号、查名册和发消息怎么写）和发起者给的第一句话。第一句话按消息留底，带着发送者。
+ * 新建一条会话（需求 W1、W4.3）：在指定的 agent 里建好、起好名字、登记进名册，第一轮送进去开场
+ * （它叫什么、职责、组的工作流、同组有谁、查名册和发消息怎么写）和发起者给的第一句话。
+ * 第一句话按消息留底，带着发送者。往已有的组里加人时沿用组的工作流。
  * 第一轮没能开起来（工具没装、桌面端没开……）就把它移出名册并报错，不留一条打不开的会话。
  */
 export async function createSession(
@@ -37,20 +35,10 @@ export async function createSession(
   request: CreateSessionRequest,
 ): Promise<SessionRecord> {
   const { repos } = ctx.deps;
-  const spec = findAgent(request.agent);
-  if (spec === null || !ctx.drivers.has(request.agent)) {
-    const known = listAgents()
-      .map((agent) => agent.id)
-      .join("、");
-    throw new FleetError("invalid_request", `不认识的 agent：${request.agent}；能用的有 ${known}`);
-  }
+  const roleFile = request.role === "" ? null : await ctx.roles.role(request.role);
+  const spec = requireAgent(ctx, request.agent ?? roleFile?.agent ?? FALLBACK_AGENT);
+  const dirs = await resolveDirs(ctx, request.projectPath, request.cwd);
 
-  const platform = ctx.deps.platform;
-  const projectPath = normalizeProjectPath(request.projectPath, platform);
-  const cwd = normalizeProjectPath(request.cwd, platform);
-  await assertDirectory(cwd);
-
-  const all = repos.sessions.listAll();
   if (request.firstMessage !== undefined) {
     assertMessageFits(request.firstMessage);
   }
@@ -58,6 +46,7 @@ export async function createSession(
   if (request.firstMessage !== undefined && request.from === undefined) {
     throw new FleetError("invalid_request", "带第一句话时要说明发送者（from）");
   }
+  const all = repos.sessions.listAll();
   const sender =
     request.firstMessage === undefined || request.from === undefined
       ? null
@@ -66,40 +55,33 @@ export async function createSession(
     throw new FleetError("invalid_request", sender.message);
   }
 
+  const projectKey = projectKeyOf(dirs.projectPath, ctx.deps.platform);
+  const workflow = await pickWorkflow(ctx, request, all, projectKey);
+  await preflightAgent(ctx, spec.id, dirs.cwd);
+
   const nowMs = ctx.now();
   const now = new Date(nowMs).toISOString();
-  const project = ensureProject(ctx, projectPath, nowMs);
+  const project = projectFor(ctx, dirs.projectPath, nowMs);
   const id = uniqueSessionId(new Set(all.map((session) => session.id)));
   const activeNames = new Set(all.filter((s) => s.removedAt === null).map((s) => s.name));
-  const name = pickName(request, id, activeNames);
-
-  const archiveNames = spec.kind === "cli" ? spec.archiveEnv : [];
-  const agentEnv: Record<string, string> = {};
-  for (const key of archiveNames) {
-    const value = request.agentEnv[key];
-    if (value !== undefined && value !== "") {
-      agentEnv[key] = value;
-    }
-  }
-
-  const session: SessionRecord = {
+  const session = sessionFromDraft(
+    {
+      agent: spec.id,
+      name: pickName(request, id, activeNames),
+      role: request.role,
+      description: request.description,
+      groupName: request.groupName,
+      workflow,
+      projectKey,
+      cwd: dirs.cwd,
+      model: request.model ?? roleFile?.model ?? null,
+      agentEnv: request.agentEnv,
+      extraArgs: request.extraArgs,
+    },
     id,
-    name,
-    role: request.role,
-    description: request.description,
-    groupName: request.groupName,
-    projectKey: project.record.key,
-    agent: spec.id,
-    agentRef: spec.kind === "cli" && spec.sessionRef === "generated" ? randomUUID() : null,
-    cwd,
-    model: request.model ?? null,
-    agentEnv,
-    extraArgs: spec.kind === "cli" ? request.extraArgs : [],
-    origin: "created",
-    createdAt: now,
-    removedAt: null,
-    latestTurnSeq: 0,
-  };
+    spec,
+    now,
+  );
 
   let messageId: number | null = null;
   repos.transaction(() => {
@@ -121,13 +103,6 @@ export async function createSession(
     }
   });
 
-  const intro = buildSessionIntro({
-    name,
-    id,
-    role: session.role,
-    groupName: session.groupName,
-    cli: ctx.deps.cliCommand(),
-  });
   const envelope =
     messageId === null || request.firstMessage === undefined
       ? null
@@ -135,21 +110,60 @@ export async function createSession(
           sender?.kind === "session" ? { name: sender.session.name, id: sender.session.id } : null,
           request.firstMessage,
         );
-  const result = await startTurn(
+  const startError = await startFirstTurn(
     ctx,
     session,
-    buildFirstTurnPrompt(intro, envelope),
+    envelope,
     messageId === null ? [] : [messageId],
-    true,
   );
-  if (result === null) {
-    throw new FleetError("internal", "刚建的会话找不到了");
-  }
-  if (result.startError !== null) {
-    repos.sessions.update(id, { removedAt: new Date(ctx.now()).toISOString() });
-    throw new FleetError("runtime_unavailable", `建不起来：${result.startError}`);
+  if (startError !== null) {
+    throw new FleetError("runtime_unavailable", `建不起来：${startError}`);
   }
   return repos.sessions.get(id) ?? session;
+}
+
+/**
+ * 组的工作流：明确给了就用它（必须存在；组里已有会话用的是别的就冲突）；
+ * 没给就沿用组里已有会话的；新组、也没给，就没有工作流。
+ */
+async function pickWorkflow(
+  ctx: SessionsContext,
+  request: CreateSessionRequest,
+  all: readonly SessionRecord[],
+  projectKey: string,
+): Promise<string> {
+  const members =
+    request.groupName === ""
+      ? []
+      : all.filter(
+          (session) =>
+            session.removedAt === null &&
+            session.projectKey === projectKey &&
+            session.groupName === request.groupName,
+        );
+  const existing = members.find((session) => session.workflow !== "")?.workflow;
+  if (request.workflow === undefined) {
+    return existing ?? "";
+  }
+  if (request.groupName === "") {
+    throw new FleetError("invalid_request", "指定工作流时要同时给出组名");
+  }
+  if (members.length > 0 && existing === undefined) {
+    throw new FleetError(
+      "conflict",
+      `组「${request.groupName}」原来没有工作流，不能中途给新加的人配「${request.workflow}」`,
+    );
+  }
+  if (existing !== undefined && existing !== request.workflow) {
+    throw new FleetError(
+      "conflict",
+      `组「${request.groupName}」照的是工作流「${existing}」，不是「${request.workflow}」`,
+    );
+  }
+  if ((await ctx.roles.workflow(request.workflow)) === null) {
+    throw new FleetError("not_found", `没有工作流「${request.workflow}」`);
+  }
+  return request.workflow;
 }
 
 function pickName(request: CreateSessionRequest, id: string, taken: ReadonlySet<string>): string {
@@ -169,51 +183,4 @@ function pickName(request: CreateSessionRequest, id: string, taken: ReadonlySet<
     throw new FleetError("conflict", `名字「${request.name}」已经有会话在用`);
   }
   return request.name;
-}
-
-function uniqueSessionId(taken: ReadonlySet<string>): string {
-  for (let attempt = 0; attempt < MAX_ID_ATTEMPTS; attempt++) {
-    const id = createSessionId();
-    if (!taken.has(id)) {
-      return id;
-    }
-  }
-  throw new FleetError("internal", "生成会话编号失败");
-}
-
-function ensureProject(
-  ctx: SessionsContext,
-  projectPath: string,
-  nowMs: number,
-): { record: ProjectRecord; isNew: boolean } {
-  const { repos, platform } = ctx.deps;
-  const key = projectKeyOf(projectPath, platform);
-  const existing = repos.projects.get(key);
-  if (existing !== null) {
-    return { record: existing, isNew: false };
-  }
-  return {
-    isNew: true,
-    record: {
-      key,
-      path: projectPath,
-      name: projectNameOf(projectPath),
-      colorIndex: pickColorIndex(
-        repos.projects.colorIndicesInUse(new Date(nowMs - SEVEN_DAYS_MS).toISOString()),
-        key,
-      ),
-      createdAt: new Date(nowMs).toISOString(),
-    },
-  };
-}
-
-async function assertDirectory(path: string): Promise<void> {
-  try {
-    if ((await stat(path)).isDirectory()) {
-      return;
-    }
-  } catch {
-    // 落到下面统一报错
-  }
-  throw new FleetError("invalid_request", `工作目录不存在：${path}`);
 }

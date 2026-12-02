@@ -1,5 +1,6 @@
 import {
   API_PATHS,
+  createGroupRequestSchema,
   createSessionRequestSchema,
   FleetError,
   listMessagesQuerySchema,
@@ -22,6 +23,14 @@ export function registerSessionsRoutes(
   { sessions, token }: HttpAppDeps & { sessions: SessionsService },
 ): void {
   app.get(API_PATHS.agents, (c) => c.json(sessions.agents()));
+
+  app.get(API_PATHS.sessionRoles, async (c) => c.json(await sessions.sessionRoles()));
+
+  app.post(API_PATHS.groups, requireCliToken(token), async (c) => {
+    const body = await readJsonBody(c);
+    const request = parseOrThrow(createGroupRequestSchema.safeParse(body));
+    return c.json(await sessions.createGroup(request), 201);
+  });
 
   app.get(API_PATHS.sessions, async (c) => {
     const query = parseOrThrow(listSessionsQuerySchema.safeParse(c.req.query()));

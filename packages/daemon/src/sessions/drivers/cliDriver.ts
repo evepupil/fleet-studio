@@ -13,7 +13,7 @@ import {
 } from "@fleet/core";
 import type { Logger } from "../../app/types.js";
 import type { ProcessExitInfo, ProcessHost, ProcessIdentity } from "../../process/types.js";
-import { buildSessionEnv } from "../sessionEnv.js";
+import { buildSessionEnv, stripAgentEnv } from "../sessionEnv.js";
 import type {
   AgentDriver,
   DriverTurn,
@@ -157,6 +157,10 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
 
   return {
     spec,
+
+    async preflight(): Promise<void> {
+      await resolveCommand(stripAgentEnv(await host.workerEnv()));
+    },
 
     async startTurn(input: StartTurnInput): Promise<StartedTurn> {
       const { session, turn } = input;

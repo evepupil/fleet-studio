@@ -9,8 +9,8 @@ export function createSessionRepo(db: DatabaseSync): SessionRepo {
   const insertStmt = db.prepare(
     `INSERT INTO sessions (
        id, name, role, description, group_name, project_key, agent, agent_ref, cwd, model,
-       agent_env_json, extra_args_json, origin, created_at, removed_at, latest_turn_seq
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
+       agent_env_json, extra_args_json, origin, created_at, removed_at, latest_turn_seq, workflow
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);`,
   );
   const listAllStmt = db.prepare("SELECT * FROM sessions ORDER BY created_at ASC;");
 
@@ -38,6 +38,7 @@ export function createSessionRepo(db: DatabaseSync): SessionRepo {
         session.createdAt,
         session.removedAt,
         session.latestTurnSeq,
+        session.workflow,
       );
     },
 

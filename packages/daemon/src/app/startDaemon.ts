@@ -158,6 +158,7 @@ export async function startDaemon(options: StartDaemonOptions): Promise<DaemonHa
       home: paths.home,
       platform: process.platform === "win32" ? "win32" : "posix",
       homeDir: homedir(),
+      builtinRoot: options.repoRoot,
       cliCommand: () => config.current().sessions.cliCommand ?? fallbackCli,
     });
 

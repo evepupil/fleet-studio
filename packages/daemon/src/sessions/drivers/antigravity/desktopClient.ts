@@ -46,6 +46,8 @@ export interface DesktopClient {
     prompt: string;
   }): Promise<string>;
   sendMessage(conversationId: string, cwd: string, prompt: string): Promise<void>;
+  /** 桌面端开着、并且有包含 cwd 的项目；不满足抛 FleetError */
+  ensureReady(cwd: string): Promise<void>;
   cancel(conversationId: string): Promise<void>;
   /** 对话的逐行记录文件 */
   transcriptPath(conversationId: string): string;
@@ -226,6 +228,11 @@ export function createDesktopClient(options: DesktopClientOptions): DesktopClien
 
     async sendMessage(conversationId: string, cwd: string, prompt: string): Promise<void> {
       await agentapi(cwd, ["send-message", conversationId, prompt]);
+    },
+
+    async ensureReady(cwd: string): Promise<void> {
+      await requireHub();
+      await projectFor(cwd);
     },
 
     async cancel(conversationId: string): Promise<void> {

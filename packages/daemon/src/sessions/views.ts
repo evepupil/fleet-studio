@@ -54,6 +54,7 @@ export function toSessionView(input: SessionViewInput): SessionView {
     role: session.role,
     description: session.description,
     groupName: session.groupName,
+    workflow: session.workflow,
     projectKey: session.projectKey,
     projectName: project?.name ?? session.projectKey,
     projectPath: project?.path ?? session.projectKey,

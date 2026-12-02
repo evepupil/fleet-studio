@@ -1,6 +1,8 @@
 import type {
   AgentSpec,
   AgentView,
+  CreateGroupRequest,
+  CreateGroupResponse,
   CreateSessionRequest,
   CreateSessionResponse,
   ListMessagesQuery,
@@ -11,6 +13,7 @@ import type {
   SendMessageResponse,
   SessionDetail,
   SessionRecord,
+  SessionRolesResponse,
   SessionView,
   TurnRecord,
   Usage,
@@ -84,6 +87,11 @@ export interface AgentDriver {
   /** fleet 没在跟踪的时候也能叫停（例如人在桌面端里发起的一轮）；做不到的 agent 不实现 */
   stopSession?(session: SessionRecord): Promise<void>;
   /**
+   * 建会话前先查这个工具在这个目录能不能用（可执行文件找得到、桌面端开着、目录在它的项目里），
+   * 不能用就抛 FleetError 说明原因。一句话建组靠它做到「要么全建、要么一条不留」
+   */
+  preflight?(cwd: string): Promise<void>;
+  /**
    * 这个错误是不是「工具暂时不可用」：是的话消息退回排队等下次送，不记成失败。
    * 只有能报告「查不到」（probe 返回 unavailable）的 agent 才该实现，不然送达泵会每秒重试一次。
    */
@@ -100,6 +108,8 @@ export interface SessionsDeps {
   platform: "win32" | "posix";
   /** 用户主目录（反重力桌面端的入口文件、项目清单都在这下面） */
   homeDir: string;
+  /** fleet-studio 仓库根目录：仓库自带的角色和工作流在 roles/sessions、roles/workflows 下 */
+  builtinRoot: string;
   /** 告诉会话「怎么调用 fleet」的写法（每次现取，配置热更新立刻生效） */
   cliCommand: () => string;
   /** 默认 Date.now，测试可注入 */
@@ -117,6 +127,10 @@ export interface SessionsService {
   /** ref 是名字或编号；找不到返回 null */
   get(ref: string): Promise<SessionDetail | null>;
   create(request: CreateSessionRequest): Promise<CreateSessionResponse>;
+  /** 给长期会话用的角色和工作流 */
+  sessionRoles(): Promise<SessionRolesResponse>;
+  /** 按工作流一次建齐一个组 */
+  createGroup(request: CreateGroupRequest): Promise<CreateGroupResponse>;
   patch(ref: string, patch: PatchSessionRequest): Promise<SessionView>;
   remove(ref: string): Promise<SessionView>;
   /** 叫停它正在跑的这一轮 */

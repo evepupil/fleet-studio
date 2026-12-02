@@ -31,6 +31,7 @@ export function mapSessionRow(row: Record<string, unknown>): SessionRecord {
     role: readString(row, "role", "sessions"),
     description: readString(row, "description", "sessions"),
     groupName: readString(row, "group_name", "sessions"),
+    workflow: readString(row, "workflow", "sessions"),
     projectKey: readString(row, "project_key", "sessions"),
     agent: readString(row, "agent", "sessions"),
     agentRef: readNullableString(row, "agent_ref", "sessions"),

@@ -262,6 +262,12 @@ const MIGRATIONS: readonly Migration[] = [
     CREATE INDEX idx_messages_from ON messages(from_session_id, id);
     `,
   },
+  // 版本 5（2026-12-02，M9）：会话记下自己的组照哪份工作流配的，单独往组里加人时沿用。
+  {
+    sql: `
+    ALTER TABLE sessions ADD COLUMN workflow TEXT NOT NULL DEFAULT '';
+    `,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = MIGRATIONS.length;
