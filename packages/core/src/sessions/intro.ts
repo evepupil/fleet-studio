@@ -65,6 +65,23 @@ export function buildSessionIntro(input: SessionIntroInput): string {
   return parts.join("\n\n");
 }
 
+/** 在后台挂着等消息的完整命令。 */
+export function inboxWaitCommand(cli: string, id: string): string {
+  return `${cli} inbox --wait --from ${id}`;
+}
+
+/**
+ * 手动开、再登记进来的会话多一段：人开着交互窗口时 fleet 送不进去，会话可以在后台挂一条
+ * 等消息的命令，有消息它打印出来就退出，工具会因此把会话叫起来（Claude Code 的后台命令就是这样）。
+ */
+export function buildInboxHint(cli: string, id: string): string {
+  return [
+    "你开在交互窗口里时，fleet 没法直接把消息送进来。想及时收到：",
+    `在后台运行 ${inboxWaitCommand(cli, id)}（例如 Claude Code 的后台命令）。`,
+    "有消息时它会打印出来然后退出；你处理完要继续等，就再这样挂一次。",
+  ].join("\n");
+}
+
 /** 第一轮的全文：开场一段，加上发起者给的第一句话（可以没有）。 */
 export function buildFirstTurnPrompt(intro: string, firstMessage: string | null): string {
   if (firstMessage === null || firstMessage.trim() === "") {

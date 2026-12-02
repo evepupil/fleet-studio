@@ -37,9 +37,14 @@ export interface CliTurnArgsInput {
   prompt: string;
   model: string | null;
   cwd: string;
+  /** 每一轮额外加的启动参数（配置里按 agent 的 + 会话自己的），原样放进去，不替换占位符 */
+  extraArgs?: readonly string[];
 }
 
-/** 按描述拼出这一轮的参数（不含可执行文件本身）。 */
+/**
+ * 按描述拼出这一轮的参数（不含可执行文件本身）。模板里单独一个 "{modelArgs}" / "{extraArgs}"
+ * 展开成那一组参数（有的工具要求选项写在子命令后面）；模板里没有这两个位置时放在最前面。
+ */
 export function buildCliTurnArgs(spec: CliAgentSpec, input: CliTurnArgsInput): string[] {
   const values: AgentTemplateValues = {
     name: input.name,
@@ -53,9 +58,30 @@ export function buildCliTurnArgs(spec: CliAgentSpec, input: CliTurnArgsInput): s
     values.model = input.model;
   }
   const templates = input.isFirst ? spec.createArgs : spec.resumeArgs;
-  const modelArgs = input.model === null ? [] : spec.modelArgs;
-  return [...modelArgs, ...templates].map((token) => renderTemplate(token, values));
+  const modelArgs =
+    input.model === null ? [] : spec.modelArgs.map((token) => renderTemplate(token, values));
+  const extraArgs = [...(input.extraArgs ?? [])];
+  const args: string[] = [];
+  if (!templates.includes(EXTRA_SLOT)) {
+    args.push(...extraArgs);
+  }
+  if (!templates.includes(MODEL_SLOT)) {
+    args.push(...modelArgs);
+  }
+  for (const token of templates) {
+    if (token === MODEL_SLOT) {
+      args.push(...modelArgs);
+    } else if (token === EXTRA_SLOT) {
+      args.push(...extraArgs);
+    } else {
+      args.push(renderTemplate(token, values));
+    }
+  }
+  return args;
 }
+
+const MODEL_SLOT = "{modelArgs}";
+const EXTRA_SLOT = "{extraArgs}";
 
 /**
  * 人接着聊的办法（需求 W1、13.9）。会话带着存档环境变量时一并写出来，

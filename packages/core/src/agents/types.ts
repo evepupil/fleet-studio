@@ -1,9 +1,11 @@
+import type { CliAgentFile } from "./description.js";
+
 /**
  * agent 接入描述（需求设计第十一节 W5）。agent 指一份互不相通的会话存档，
  * fleet 对每个 agent 要做到五件事：新建会话、送话并叫醒、知道一轮结束并读到记录、
  * 人能打开接着聊、能叫停。
  *
- * 描述尽量写成数据：命令行类的 agent（一轮一个进程）只靠下面这份描述就能接入，
+ * 命令行类的 agent（一轮一个进程）只靠一份描述文件接入（description.ts，仓库的 agents/*.json），
  * 服务层按描述拼参数、拉进程、读输出；只有像反重力桌面端这种不经命令行的，才需要专门的代码。
  */
 
@@ -12,19 +14,15 @@ export const AGENT_TEMPLATE_KEYS = ["sessionRef", "name", "prompt", "model", "cw
 export type AgentTemplateKey = (typeof AGENT_TEMPLATE_KEYS)[number];
 export type AgentTemplateValues = Partial<Record<AgentTemplateKey, string>>;
 
-/** 命令行类 agent 的输出怎么读；新加一种格式就在这里加一个名字，再在 parsers 里加一个解析函数。 */
-export const CLI_OUTPUT_FORMATS = ["claude-json"] as const;
-export type CliOutputFormat = (typeof CLI_OUTPUT_FORMATS)[number];
+/** 命令行类 agent：一份描述文件的内容。 */
+export type CliAgentSpec = CliAgentFile;
 
-/** 「这条会话现在是不是正被人在工具里开着」的查法；新加一种就在这里加名字，再加一个解析函数。 */
-export const OPEN_CHECK_FORMATS = ["claude-agents-json"] as const;
-export type OpenCheckFormat = (typeof OPEN_CHECK_FORMATS)[number];
-
-/** 两种 agent 共有的几项。 */
-interface AgentSpecBase {
+/** 反重力桌面端：经它自带的内部命令和本机接口接入，细节在服务层的专门代码里。 */
+export interface AntigravityDesktopSpec {
   id: string;
   /** 给人看的名字 */
   label: string;
+  kind: "antigravity-desktop";
   /**
    * 工具自己能不能在会话干活中途接话（下一步就看到）。能的就实时送，不排队；
    * 不能的（一轮一个进程）等这一轮结束，把排着的几条合成一段再送。
@@ -44,30 +42,6 @@ interface AgentSpecBase {
   dropEnvPrefixes: readonly string[];
   /** 人接着聊的办法，模板 */
   openHint: string;
-}
-
-export interface CliAgentSpec extends AgentSpecBase {
-  kind: "cli";
-  /** 在 PATH 里找的可执行文件名（不带扩展名）；配置里可以写死成完整路径 */
-  command: string;
-  /** 第一轮（新建会话）的参数模板，每个元素原样作为一个参数，不经过任何 shell */
-  createArgs: readonly string[];
-  /** 之后每一轮（给已有会话送话）的参数模板 */
-  resumeArgs: readonly string[];
-  /** 指定了模型时插在最前面的参数模板 */
-  modelArgs: readonly string[];
-  /** 会话编号从哪来：fleet 自己生成一个 UUID 交给工具，或者等工具在输出里报出来 */
-  sessionRef: "generated" | "output";
-  output: CliOutputFormat;
-  /** 决定会话落在哪份存档的环境变量名（例如 Claude Code 的 CLAUDE_CONFIG_DIR） */
-  archiveEnv: readonly string[];
-  /** 查「哪些会话正被人开着」的命令参数和输出格式；查不了为 null */
-  openCheck: { args: readonly string[]; format: OpenCheckFormat } | null;
-}
-
-/** 反重力桌面端：经它自带的内部命令和本机接口接入，细节在服务层的专门代码里。 */
-export interface AntigravityDesktopSpec extends AgentSpecBase {
-  kind: "antigravity-desktop";
   /** 新建对话时 --model 可以写的简称；也可以直接写模型编号 */
   modelAliases: readonly string[];
 }

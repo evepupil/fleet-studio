@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { CLAUDE_CODE_AGENT } from "../../src/agents/builtin.js";
 import { buildCliTurnArgs, renderOpenHint, renderTemplate } from "../../src/agents/template.js";
 import { FleetError } from "../../src/domain/errors.js";
 import { session } from "../sessions/fixtures.js";
+import { repoAgent } from "./repoAgents.js";
+
+const CLAUDE_CODE_AGENT = repoAgent("claude-code");
 
 describe("renderTemplate", () => {
   it("替换占位符", () => {
@@ -75,5 +77,54 @@ describe("renderOpenHint", () => {
       session({ agentRef: "uuid-1", agentEnv: { CLAUDE_CONFIG_DIR: "D:/c", A: "b" } }),
     );
     expect(hint).toContain("（环境变量 CLAUDE_CONFIG_DIR=D:/c，A=b）");
+  });
+});
+
+describe("buildCliTurnArgs 的参数位置", () => {
+  const codex = repoAgent("codex");
+  it("模板里写了 {modelArgs}、{extraArgs} 位置时放在那里（Codex 要写在 exec 后面）", () => {
+    const args = buildCliTurnArgs(codex, {
+      isFirst: true,
+      sessionRef: null,
+      name: "开发",
+      prompt: "你好",
+      model: "gpt-6-luna",
+      cwd: "/work",
+      extraArgs: ["-c", "model_reasoning_effort=low"],
+    });
+    expect(args.slice(0, 5)).toEqual([
+      "exec",
+      "-m",
+      "gpt-6-luna",
+      "-c",
+      "model_reasoning_effort=low",
+    ]);
+    expect(args.at(-1)).toBe("你好");
+  });
+
+  it("续的那一轮带上线程号；没指定模型就不带 -m", () => {
+    const args = buildCliTurnArgs(codex, {
+      isFirst: false,
+      sessionRef: "t1",
+      name: "开发",
+      prompt: "再来",
+      model: null,
+      cwd: "/work",
+    });
+    expect(args.slice(0, 3)).toEqual(["exec", "resume", "t1"]);
+    expect(args).not.toContain("-m");
+  });
+
+  it("模板里没有位置时，额外参数和模型参数放在最前面", () => {
+    const args = buildCliTurnArgs(CLAUDE_CODE_AGENT, {
+      isFirst: false,
+      sessionRef: "u1",
+      name: "开发",
+      prompt: "x",
+      model: "haiku",
+      cwd: "/w",
+      extraArgs: ["--strict-mcp-config"],
+    });
+    expect(args.slice(0, 4)).toEqual(["--strict-mcp-config", "--model", "haiku", "-p"]);
   });
 });

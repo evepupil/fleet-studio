@@ -41,6 +41,10 @@ export const API_PATHS = {
   sessionRoles: "/api/session-roles",
   /** POST：按工作流一次建齐一个组 */
   groups: "/api/groups",
+  /** POST：把手动开的会话登记进名册 */
+  sessionRegister: "/api/sessions/register",
+  /** POST：取发给自己的消息，可以挂着等 */
+  inbox: "/api/inbox",
 } as const;
 
 /**

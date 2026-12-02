@@ -122,12 +122,38 @@ export interface CreateGroupResponse {
   failed: Array<{ role: string; error: string }>;
 }
 
+export interface RegisterSessionResponse {
+  session: SessionView;
+  /** 开场那段话：它叫什么、职责、工作流、同组有谁、两条命令，以及怎么在交互窗口里挂着收消息 */
+  intro: string;
+}
+
+/** 收件箱里的一条：已经套好「[发送者名字 · 编号]」开头 */
+export interface InboxItem {
+  id: number;
+  envelope: string;
+}
+
+export interface InboxResponse {
+  /** 收件的会话 */
+  session: { id: string; name: string };
+  messages: InboxItem[];
+  /** 处理完要继续等时，再挂一次的完整命令 */
+  again: string;
+}
+
 export interface AgentView {
   id: string;
   label: string;
   kind: "cli" | "antigravity-desktop";
   /** 能中途接话（实时送） */
   midTurnDelivery: boolean;
+  /** 在它的会话里跑命令时自带的身份环境变量；命令行靠它认出发送者 */
+  identityEnv: string | null;
+  /** 出现就说明命令是在它的会话里跑的 */
+  markerEnv: string[];
+  /** 决定存档位置的环境变量；建会话时命令行从发起者环境里取 */
+  archiveEnv: string[];
 }
 
 // ───────────── 请求 ─────────────
@@ -203,6 +229,36 @@ export const sendMessageRequestSchema = z.object({
   from: senderHintSchema,
 });
 export type SendMessageRequest = z.output<typeof sendMessageRequestSchema>;
+
+/**
+ * POST /api/sessions/register：把人在工具里手动开的会话登记进名册（需求 W1.2、功能 13.25）。
+ * 在那条会话里运行命令，命令行把身份线索带上来，服务据此认出是哪个工具的哪条会话；
+ * 也可以用 agent + ref 明确指定
+ */
+export const registerSessionRequestSchema = z.object({
+  agent: z.string().min(1).optional(),
+  ref: z.string().trim().min(1).max(200).optional(),
+  from: senderHintSchema,
+  projectPath: z.string().min(1),
+  cwd: z.string().min(1),
+  name: nameSchema.optional(),
+  role: labelSchema.default(""),
+  groupName: labelSchema.default(""),
+  description: z.string().trim().max(500).default(""),
+  workflow: z.string().trim().min(1).max(60).optional(),
+  agentEnv: z.record(z.string().min(1), z.string()).default({}),
+});
+export type RegisterSessionRequest = z.output<typeof registerSessionRequestSchema>;
+
+/** 收件箱最多挂多久（秒）；命令行带 --wait 时循环发请求，一直等到有消息 */
+export const INBOX_WAIT_MAX_SECONDS = 50;
+
+/** POST /api/inbox：取发给自己的、还排着的消息；waitSec 大于 0 时没有就挂着等 */
+export const inboxRequestSchema = z.object({
+  me: senderHintSchema,
+  waitSec: z.number().int().min(0).max(INBOX_WAIT_MAX_SECONDS).default(0),
+});
+export type InboxRequest = z.output<typeof inboxRequestSchema>;
 
 /** POST /api/groups：按工作流一次建齐一个组，每个角色一条会话 */
 export const createGroupRequestSchema = z.object({
