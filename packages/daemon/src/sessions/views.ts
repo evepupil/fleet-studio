@@ -1,14 +1,13 @@
-import {
-  findAgent,
-  type MessageParty,
-  type MessageRecord,
-  type MessageView,
-  type ProjectRecord,
-  type SessionRecord,
-  type SessionState,
-  type SessionView,
-  type TurnRecord,
-  type TurnView,
+import type {
+  MessageParty,
+  MessageRecord,
+  MessageView,
+  ProjectRecord,
+  SessionRecord,
+  SessionState,
+  SessionView,
+  TurnRecord,
+  TurnView,
 } from "@fleet/core";
 import type { ProbeState } from "./types.js";
 
@@ -44,6 +43,8 @@ export interface SessionViewInput {
   probe: ProbeState | undefined;
   queuedCount: number;
   lastTurn: TurnRecord | null;
+  /** 给人看的 agent 名 */
+  agentLabel: string;
 }
 
 export function toSessionView(input: SessionViewInput): SessionView {
@@ -59,7 +60,7 @@ export function toSessionView(input: SessionViewInput): SessionView {
     projectName: project?.name ?? session.projectKey,
     projectPath: project?.path ?? session.projectKey,
     agent: session.agent,
-    agentLabel: findAgent(session.agent)?.label ?? session.agent,
+    agentLabel: input.agentLabel,
     agentRef: session.agentRef,
     cwd: session.cwd,
     model: session.model,

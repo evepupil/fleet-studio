@@ -1,6 +1,5 @@
 import {
   type DeliveryTarget,
-  findAgent,
   formatEnvelope,
   type MessageRecord,
   planDeliveries,
@@ -8,6 +7,7 @@ import {
   type SessionRecord,
 } from "@fleet/core";
 import { activeTurnOf, messageOf, type SessionsContext } from "./context.js";
+import { handOverToWaiters } from "./inbox.js";
 import { startTurn } from "./turns.js";
 import type { ProbeState } from "./types.js";
 
@@ -22,7 +22,8 @@ export async function deliverQueued(ctx: SessionsContext): Promise<void> {
     return;
   }
   const sessions = new Map(repos.sessions.listAll().map((session) => [session.id, session]));
-  const deliverable = dropUndeliverable(ctx, queued, sessions);
+  // 会话自己挂着收件箱等的，直接交给它；剩下的照常送。
+  const deliverable = handOverToWaiters(ctx, dropUndeliverable(ctx, queued, sessions), sessions);
   if (deliverable.length === 0) {
     return;
   }
@@ -109,7 +110,7 @@ async function buildTargets(
   const targets = new Map<string, DeliveryTarget>();
   for (const [agentId, list] of byAgent) {
     const driver = ctx.drivers.get(agentId);
-    const spec = findAgent(agentId) ?? driver?.spec;
+    const spec = ctx.agents.catalog().find(agentId) ?? driver?.spec;
     if (driver === undefined || spec === undefined) {
       continue;
     }
@@ -167,7 +168,7 @@ function countLocalTurns(
   let count = 0;
   for (const entry of ctx.active.values()) {
     const session = sessions.get(entry.sessionId);
-    if (session !== undefined && findAgent(session.agent)?.kind === "cli") {
+    if (session !== undefined && ctx.agents.catalog().find(session.agent)?.kind === "cli") {
       count += 1;
     }
   }

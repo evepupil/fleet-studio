@@ -111,3 +111,42 @@ export async function createGroup(harness: Harness, groupName: string, options: 
   });
   return { status: response.status, body: await readJsonBody(response) };
 }
+
+/** 在某个工具的会话里运行 register 时，命令行带上来的身份线索。 */
+export function insideClaude(ref: string) {
+  return {
+    explicit: null,
+    fleetSessionId: null,
+    agentRefs: [{ agent: "claude-code", ref }],
+    insideAgent: true,
+  };
+}
+
+export async function registerSession(
+  harness: Harness,
+  from: unknown,
+  options: { name?: string; role?: string; group?: string } = {},
+) {
+  const response = await harness.fetchWithToken(API_PATHS.sessionRegister, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      from,
+      projectPath: harness.projectDir,
+      cwd: harness.projectDir,
+      ...(options.name === undefined ? {} : { name: options.name }),
+      ...(options.role === undefined ? {} : { role: options.role }),
+      ...(options.group === undefined ? {} : { groupName: options.group }),
+    }),
+  });
+  return { status: response.status, body: await readJsonBody(response) };
+}
+
+export async function inbox(harness: Harness, me: unknown, waitSec = 0) {
+  const response = await harness.fetchWithToken(API_PATHS.inbox, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ me, waitSec }),
+  });
+  return { status: response.status, body: await readJsonBody(response) };
+}

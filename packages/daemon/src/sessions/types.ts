@@ -5,10 +5,14 @@ import type {
   CreateGroupResponse,
   CreateSessionRequest,
   CreateSessionResponse,
+  InboxRequest,
+  InboxResponse,
   ListMessagesQuery,
   ListSessionsQuery,
   MessageView,
   PatchSessionRequest,
+  RegisterSessionRequest,
+  RegisterSessionResponse,
   SendMessageRequest,
   SendMessageResponse,
   SessionDetail,
@@ -21,6 +25,7 @@ import type {
 import type { ConfigStore, Logger } from "../app/types.js";
 import type { ProcessHost } from "../process/types.js";
 import type { Repos } from "../store/types.js";
+import type { AgentStore } from "./agentStore.js";
 
 /**
  * 第四版：会话名册与互发消息这一块的内部契约（docs/模块设计/服务层-会话与消息.md）。
@@ -86,6 +91,8 @@ export interface AgentDriver {
   probe(sessions: readonly SessionRecord[], fresh: boolean): Promise<Map<string, ProbeState>>;
   /** fleet 没在跟踪的时候也能叫停（例如人在桌面端里发起的一轮）；做不到的 agent 不实现 */
   stopSession?(session: SessionRecord): Promise<void>;
+  /** 这个会话编号是不是这个工具的（几个工具共用一个身份变量时分辨用）；分辨不了的 agent 不实现 */
+  owns?(agentRef: string): Promise<boolean>;
   /**
    * 建会话前先查这个工具在这个目录能不能用（可执行文件找得到、桌面端开着、目录在它的项目里），
    * 不能用就抛 FleetError 说明原因。一句话建组靠它做到「要么全建、要么一条不留」
@@ -100,6 +107,8 @@ export interface AgentDriver {
 
 export interface SessionsDeps {
   repos: Repos;
+  /** 能接的 agent（代码里的反重力桌面端 + 描述文件） */
+  agents: AgentStore;
   host: ProcessHost;
   config: ConfigStore;
   logger: Logger;
@@ -131,6 +140,10 @@ export interface SessionsService {
   sessionRoles(): Promise<SessionRolesResponse>;
   /** 按工作流一次建齐一个组 */
   createGroup(request: CreateGroupRequest): Promise<CreateGroupResponse>;
+  /** 把手动开的会话登记进名册 */
+  register(request: RegisterSessionRequest): Promise<RegisterSessionResponse>;
+  /** 取发给自己的消息，可以挂着等；signal 是请求断开时的中止信号 */
+  inbox(request: InboxRequest, signal: AbortSignal): Promise<InboxResponse>;
   patch(ref: string, patch: PatchSessionRequest): Promise<SessionView>;
   remove(ref: string): Promise<SessionView>;
   /** 叫停它正在跑的这一轮 */

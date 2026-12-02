@@ -96,6 +96,16 @@ export function createMessageRepo(db: DatabaseSync): MessageRepo {
       );
     },
 
+    markDeliveredDirect(ids: readonly number[], at: string): void {
+      runInBatches(
+        ids,
+        (placeholders) =>
+          `UPDATE messages SET status = 'delivered', turn_id = NULL, delivered_at = ?, error = NULL
+           WHERE status = 'queued' AND id IN (${placeholders});`,
+        [at],
+      );
+    },
+
     requeue(turnId: string): void {
       requeueStmt.run(turnId);
     },

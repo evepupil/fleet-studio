@@ -1,0 +1,42 @@
+{
+  "id": "agy",
+  "label": "反重力命令行",
+  "kind": "cli",
+  "command": "agy",
+  "createArgs": [
+    "{modelArgs}",
+    "{extraArgs}",
+    "--dangerously-skip-permissions",
+    "--output-format",
+    "json",
+    "--print={prompt}"
+  ],
+  "resumeArgs": [
+    "--conversation",
+    "{sessionRef}",
+    "{modelArgs}",
+    "{extraArgs}",
+    "--dangerously-skip-permissions",
+    "--output-format",
+    "json",
+    "--print={prompt}"
+  ],
+  "modelArgs": ["--model", "{model}"],
+  "sessionRef": "output",
+  "output": {
+    "format": "json-object",
+    "sessionRef": { "path": "conversation_id" },
+    "finalText": { "path": "response" },
+    "okWhen": { "match": { "status": "SUCCESS" } },
+    "errorText": [{ "path": "response" }, { "path": "status" }],
+    "usage": {
+      "inputTokens": { "path": "usage.input_tokens" },
+      "outputTokens": { "path": "usage.output_tokens" },
+      "cacheReadTokens": { "path": "usage.cache_read_tokens" }
+    }
+  },
+  "identityEnv": "ANTIGRAVITY_CONVERSATION_ID",
+  "markerEnv": ["ANTIGRAVITY_AGENT"],
+  "dropEnvPrefixes": ["ANTIGRAVITY_"],
+  "openHint": "在 {cwd} 运行：agy --conversation {sessionRef}"
+}

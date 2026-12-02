@@ -17,6 +17,7 @@ import {
   startHttpServer,
 } from "../http/index.js";
 import { createProcessHost, isProcessAlive } from "../process/index.js";
+import { createAgentStore } from "../sessions/agentStore.js";
 import { createSessionsService } from "../sessions/service.js";
 import type { SessionsService } from "../sessions/types.js";
 import { createRepos } from "../store/index.js";
@@ -150,8 +151,10 @@ export async function startDaemon(options: StartDaemonOptions): Promise<DaemonHa
     });
 
     const fallbackCli = defaultSessionCliCommand(options.repoRoot, paths.home, homedir());
+    const agents = await createAgentStore(paths.home, options.repoRoot, logger);
     sessions = createSessionsService({
       repos,
+      agents,
       host,
       config,
       logger,

@@ -1,4 +1,4 @@
-import { agentMarkerEnvs, FLEET_SESSION_ENV, listAgents, type SessionRecord } from "@fleet/core";
+import { type AgentCatalog, FLEET_SESSION_ENV, type SessionRecord } from "@fleet/core";
 
 /**
  * 给会话进程准备环境变量。
@@ -18,8 +18,9 @@ export function buildSessionEnv(
   base: Readonly<Record<string, string>>,
   session: SessionRecord,
   home: string,
+  catalog: AgentCatalog,
 ): Record<string, string> {
-  const env = stripAgentEnv(base);
+  const env = stripAgentEnv(base, catalog);
   for (const [key, value] of Object.entries(session.agentEnv)) {
     env[key] = value;
   }
@@ -29,11 +30,14 @@ export function buildSessionEnv(
 }
 
 /** 去掉各家 agent 给自己会话设的标记、身份和存档变量（见上面的说明）。 */
-export function stripAgentEnv(base: Readonly<Record<string, string>>): Record<string, string> {
-  const drop = new Set<string>(agentMarkerEnvs().map((name) => name.toUpperCase()));
+export function stripAgentEnv(
+  base: Readonly<Record<string, string>>,
+  catalog: AgentCatalog,
+): Record<string, string> {
+  const drop = new Set<string>(catalog.markerEnvs().map((name) => name.toUpperCase()));
   drop.add(FLEET_SESSION_ENV);
   const prefixes: string[] = [];
-  for (const agent of listAgents()) {
+  for (const agent of catalog.list()) {
     if (agent.identityEnv !== null) {
       drop.add(agent.identityEnv.toUpperCase());
     }

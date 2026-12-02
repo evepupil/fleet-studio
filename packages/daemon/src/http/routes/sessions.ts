@@ -3,9 +3,11 @@ import {
   createGroupRequestSchema,
   createSessionRequestSchema,
   FleetError,
+  inboxRequestSchema,
   listMessagesQuerySchema,
   listSessionsQuerySchema,
   patchSessionRequestSchema,
+  registerSessionRequestSchema,
   sendMessageRequestSchema,
 } from "@fleet/core";
 import type { SessionsService } from "../../sessions/types.js";
@@ -35,6 +37,20 @@ export function registerSessionsRoutes(
   app.get(API_PATHS.sessions, async (c) => {
     const query = parseOrThrow(listSessionsQuerySchema.safeParse(c.req.query()));
     return c.json(await sessions.list(query));
+  });
+
+  // 写在 /api/sessions/:ref 系列之前，免得 register 被当成会话名字。
+  app.post(API_PATHS.sessionRegister, requireCliToken(token), async (c) => {
+    const body = await readJsonBody(c);
+    const request = parseOrThrow(registerSessionRequestSchema.safeParse(body));
+    return c.json(await sessions.register(request), 201);
+  });
+
+  // 取消息会把消息记成已送达，所以要令牌；挂着等的请求在客户端断开时放弃。
+  app.post(API_PATHS.inbox, requireCliToken(token), async (c) => {
+    const body = await readJsonBody(c);
+    const request = parseOrThrow(inboxRequestSchema.safeParse(body));
+    return c.json(await sessions.inbox(request, c.req.raw.signal));
   });
 
   app.post(API_PATHS.sessions, requireCliToken(token), async (c) => {

@@ -145,6 +145,10 @@ export function createAntigravityDriver(deps: AntigravityDriverDeps): AgentDrive
       return started(session.agentRef, baseline, deps.now());
     },
 
+    async owns(agentRef: string): Promise<boolean> {
+      return (await states())?.has(agentRef) ?? false;
+    },
+
     async preflight(cwd: string): Promise<void> {
       await client.ensureReady(cwd);
     },

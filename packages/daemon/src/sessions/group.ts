@@ -74,7 +74,7 @@ export async function createGroup(
   const planned: SessionRecord[] = [];
   for (const role of workflow.roles) {
     const roleFile = await ctx.roles.role(role);
-    const spec: AgentSpec = requireAgent(
+    const spec: AgentSpec = await requireAgent(
       ctx,
       request.agents[role] ?? roleFile?.agent ?? FALLBACK_AGENT,
     );

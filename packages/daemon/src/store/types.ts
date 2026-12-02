@@ -175,6 +175,8 @@ export interface MessageRepo {
   /** 只改还排着的；已经记成失败（例如收件会话刚被移出名册）的不会被改回已送达 */
   markDelivered(ids: readonly number[], turnId: string, at: string): void;
   markFailed(ids: readonly number[], error: string): void;
+  /** 交给会话自己挂着的收件箱（fleet inbox）：记为已送达，不属于哪一轮；只改还排着的 */
+  markDeliveredDirect(ids: readonly number[], at: string): void;
   /** 这一轮没送进去、工具只是暂时不可用：把它带的消息退回排队 */
   requeue(turnId: string): void;
   /** 某一轮出错时，把这一轮带进去的消息记成送达失败 */

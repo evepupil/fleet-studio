@@ -6,9 +6,7 @@ import {
   buildSessionIntro,
   createSessionId,
   FleetError,
-  findAgent,
   type IntroMember,
-  listAgents,
   normalizeProjectPath,
   type ProjectRecord,
   pickColorIndex,
@@ -42,11 +40,14 @@ export interface SessionDraft {
   extraArgs: readonly string[];
 }
 
-/** 认 agent；不认识或没有驱动抛 invalid_request，列出能用的。 */
-export function requireAgent(ctx: SessionsContext, agentId: string): AgentSpec {
-  const spec = findAgent(agentId);
-  if (spec === null || !ctx.drivers.has(agentId)) {
-    const known = listAgents()
+/** 认 agent；不认识（重读描述文件后也没有）抛 invalid_request，列出能用的。 */
+export async function requireAgent(ctx: SessionsContext, agentId: string): Promise<AgentSpec> {
+  const driver = await ctx.driverFor(agentId);
+  const spec = ctx.agents.catalog().find(agentId);
+  if (spec === null || driver === undefined) {
+    const known = ctx.agents
+      .catalog()
+      .list()
       .map((agent) => agent.id)
       .join("、");
     throw new FleetError("invalid_request", `不认识的 agent：${agentId}；能用的有 ${known}`);
@@ -170,7 +171,7 @@ export function groupMembersOf(ctx: SessionsContext, session: SessionRecord): In
       name: other.name,
       id: other.id,
       role: other.role,
-      agentLabel: findAgent(other.agent)?.label ?? other.agent,
+      agentLabel: ctx.agents.catalog().find(other.agent)?.label ?? other.agent,
     }));
 }
 

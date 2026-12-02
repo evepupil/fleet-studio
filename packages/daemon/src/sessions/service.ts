@@ -2,14 +2,14 @@ import {
   type AgentView,
   type CreateSessionResponse,
   FleetError,
-  findAgent,
+  inboxWaitCommand,
   type ListMessagesQuery,
   type ListSessionsQuery,
-  listAgents,
   type MessageView,
   normalizeProjectPath,
   projectKeyOf,
   renderOpenHint,
+  resolveSender,
   resolveSessionRef,
   type SessionDetail,
   type SessionRecord,
@@ -18,9 +18,11 @@ import {
 import { activeTurnOf, type SessionsContext } from "./context.js";
 import { createSession } from "./create.js";
 import { deliverQueued } from "./delivery.js";
-import { createDriverRegistry } from "./drivers/registry.js";
+import { createDriver, createDriverRegistry, type DriverFactoryDeps } from "./drivers/registry.js";
 import { createGroup } from "./group.js";
+import { takeInbox } from "./inbox.js";
 import { patchSession, removeSession, requireSession, stopSession } from "./manage.js";
+import { registerSession } from "./register.js";
 import { createRoleStore } from "./roleStore.js";
 import { sendMessage } from "./send.js";
 import { adoptRunningTurns, pollActiveTurns } from "./turns.js";
@@ -37,17 +39,17 @@ const DETAIL_MESSAGES = 50;
  */
 export function createSessionsService(deps: SessionsDeps): SessionsService {
   const now = deps.now ?? Date.now;
-  const drivers =
-    deps.drivers ??
-    createDriverRegistry({
-      host: deps.host,
-      config: deps.config,
-      logger: deps.logger,
-      home: deps.home,
-      homeDir: deps.homeDir,
-      platform: deps.platform,
-      now,
-    });
+  const factoryDeps: DriverFactoryDeps = {
+    host: deps.host,
+    config: deps.config,
+    logger: deps.logger,
+    agents: deps.agents,
+    home: deps.home,
+    homeDir: deps.homeDir,
+    platform: deps.platform,
+    now,
+  };
+  const drivers = new Map(deps.drivers ?? createDriverRegistry(factoryDeps));
 
   let pending: Promise<void> | null = null;
   let tail: Promise<void> = Promise.resolve();
@@ -55,9 +57,25 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
     deps,
     now,
     drivers,
+    agents: deps.agents,
+    async driverFor(agentId: string) {
+      const existing = drivers.get(agentId);
+      if (existing !== undefined) {
+        return existing;
+      }
+      // 不认识的编号：可能是刚放进去的描述文件，重读一次。
+      for (const id of await deps.agents.reload()) {
+        const spec = deps.agents.catalog().find(id);
+        if (spec !== null && !drivers.has(id)) {
+          drivers.set(id, createDriver(spec, factoryDeps));
+        }
+      }
+      return drivers.get(agentId);
+    },
     roles: createRoleStore(deps.home, deps.builtinRoot),
     active: new Map(),
     starting: new Set(),
+    inboxWaiters: new Map(),
     // 送达泵一遍一遍串着跑；已经排上还没开始的那一遍可以合并，正在跑的那一遍之后再排一遍。
     pump(): Promise<void> {
       if (pending !== null) {
@@ -126,6 +144,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
         probe: probes.get(session.id),
         queuedCount: queued.get(session.id) ?? 0,
         lastTurn: deps.repos.turns.listBySession(session.id, 1)[0] ?? null,
+        agentLabel: deps.agents.catalog().find(session.agent)?.label ?? session.agent,
       }),
     );
   }
@@ -139,7 +158,7 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
   }
 
   function openHintOf(session: SessionRecord): string {
-    const spec = findAgent(session.agent);
+    const spec = deps.agents.catalog().find(session.agent);
     return spec === null ? "" : renderOpenHint(spec, session);
   }
 
@@ -149,12 +168,18 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
 
   return {
     agents(): AgentView[] {
-      return listAgents().map((agent) => ({
-        id: agent.id,
-        label: agent.label,
-        kind: agent.kind,
-        midTurnDelivery: agent.midTurnDelivery,
-      }));
+      return deps.agents
+        .catalog()
+        .list()
+        .map((agent) => ({
+          id: agent.id,
+          label: agent.label,
+          kind: agent.kind,
+          midTurnDelivery: agent.midTurnDelivery,
+          identityEnv: agent.identityEnv,
+          markerEnv: [...agent.markerEnv],
+          archiveEnv: agent.kind === "cli" ? [...agent.archiveEnv] : [],
+        }));
     },
 
     async list(query: ListSessionsQuery): Promise<SessionView[]> {
@@ -202,6 +227,27 @@ export function createSessionsService(deps: SessionsDeps): SessionsService {
         sessions.push({ session: await viewOf(session), openHint: openHintOf(session) });
       }
       return { sessions, failed: result.failed };
+    },
+
+    async register(request) {
+      const result = await registerSession(ctx, request);
+      return { session: await viewOf(result.session), intro: result.intro };
+    },
+
+    async inbox(request, signal) {
+      const sender = resolveSender(request.me, deps.repos.sessions.listAll());
+      if (sender.kind !== "session") {
+        throw new FleetError(
+          "invalid_request",
+          sender.kind === "error" ? sender.message : "收件箱只给名册里的会话用，用户没有收件箱",
+        );
+      }
+      const messages = await takeInbox(ctx, sender.session, request.waitSec * 1000, signal);
+      return {
+        session: { id: sender.session.id, name: sender.session.name },
+        messages,
+        again: inboxWaitCommand(deps.cliCommand(), sender.session.id),
+      };
     },
 
     async patch(ref, patch): Promise<SessionView> {

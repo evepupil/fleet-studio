@@ -36,7 +36,7 @@ export async function createSession(
 ): Promise<SessionRecord> {
   const { repos } = ctx.deps;
   const roleFile = request.role === "" ? null : await ctx.roles.role(request.role);
-  const spec = requireAgent(ctx, request.agent ?? roleFile?.agent ?? FALLBACK_AGENT);
+  const spec = await requireAgent(ctx, request.agent ?? roleFile?.agent ?? FALLBACK_AGENT);
   const dirs = await resolveDirs(ctx, request.projectPath, request.cwd);
 
   if (request.firstMessage !== undefined) {
@@ -126,9 +126,9 @@ export async function createSession(
  * 组的工作流：明确给了就用它（必须存在；组里已有会话用的是别的就冲突）；
  * 没给就沿用组里已有会话的；新组、也没给，就没有工作流。
  */
-async function pickWorkflow(
+export async function pickWorkflow(
   ctx: SessionsContext,
-  request: CreateSessionRequest,
+  request: { groupName: string; workflow?: string | undefined },
   all: readonly SessionRecord[],
   projectKey: string,
 ): Promise<string> {

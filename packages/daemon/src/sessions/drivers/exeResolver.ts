@@ -1,6 +1,7 @@
 import { stat } from "node:fs/promises";
 import { basename, delimiter, join } from "node:path";
 import { FleetError } from "@fleet/core";
+import { findNpmBinEntry } from "../../process/runtimeResolver.js";
 import type { ResolvedCommand } from "../../process/types.js";
 import { readEnvVar } from "../sessionEnv.js";
 
@@ -13,6 +14,7 @@ export async function resolveAgentExecutable(
   override: readonly string[] | null,
   pathValue: string | undefined,
   platform: "win32" | "posix",
+  npmPackage: { name: string; bin: string } | null = null,
 ): Promise<ResolvedCommand> {
   if (override !== null && override.length > 0) {
     const [executable, ...prefixArgs] = override;
@@ -29,6 +31,20 @@ export async function resolveAgentExecutable(
     const candidate = join(dir.trim(), fileName);
     if (await isFile(candidate)) {
       return { executable: candidate, prefixArgs: [], image: fileName.toLowerCase() };
+    }
+  }
+  // PATH 里只有 .cmd 外壳时，从 npm 全局包里找真正的入口；是脚本就用 node 跑，参数照样原样进 argv。
+  if (npmPackage !== null) {
+    const entry = await findNpmBinEntry(npmPackage.name, npmPackage.bin);
+    if (entry !== null) {
+      if (/\.(?:c|m)?js$/i.test(entry)) {
+        return {
+          executable: process.execPath,
+          prefixArgs: [entry],
+          image: platform === "win32" ? "node.exe" : "node",
+        };
+      }
+      return { executable: entry, prefixArgs: [], image: basename(entry).toLowerCase() };
     }
   }
   throw new FleetError(

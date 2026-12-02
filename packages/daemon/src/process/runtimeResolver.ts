@@ -202,3 +202,29 @@ function extractBinPath(pkg: unknown, binName: string): string | null {
   }
   return null;
 }
+
+/**
+ * 第四版：命令行类 agent 的描述里写了 npm 包时（例如 Codex 在 PATH 里只有 .cmd 外壳），
+ * 从全局 npm 包 package.json 的 bin 字段找真正的入口。找不到返回 null。
+ */
+export async function findNpmBinEntry(
+  packageName: string,
+  binName: string,
+): Promise<string | null> {
+  let root: string;
+  try {
+    root = await resolveNpmGlobalRoot(undefined);
+  } catch {
+    return null;
+  }
+  const packageDir = join(root, ...packageName.split("/"));
+  const relativeEntry = extractBinPath(
+    await readJsonFile(join(packageDir, "package.json")),
+    binName,
+  );
+  if (relativeEntry === null) {
+    return null;
+  }
+  const entry = join(packageDir, relativeEntry);
+  return (await pathExists(entry)) ? entry : null;
+}

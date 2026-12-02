@@ -1,13 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  type AgentCatalog,
   type AgentSettings,
   buildCliTurnArgs,
   type CliAgentSpec,
   type CliTurnResult,
   FleetError,
-  parseClaudeAgentsJson,
-  parseClaudeJsonOutput,
+  parseCliOutput,
+  parseOpenCheckOutput,
   type SessionRecord,
   type TurnRecord,
 } from "@fleet/core";
@@ -41,6 +42,8 @@ export interface CliDriverDeps {
   host: ProcessHost;
   /** 配置里这个 agent 的启动设置（每次现取，配置热更新立刻生效） */
   settings: () => AgentSettings | undefined;
+  /** 全部 agent（拉进程前要去掉各家绑会话的环境变量） */
+  catalog: () => AgentCatalog;
   /** 这一轮的输出文件放在哪个目录 */
   turnDir: (turnId: string) => string;
   home: string;
@@ -58,7 +61,7 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
   const openCheckCache = new Map<string, { at: number; open: Set<string> | null }>();
 
   async function sessionEnv(session: SessionRecord): Promise<Record<string, string>> {
-    return buildSessionEnv(await host.workerEnv(), session, deps.home);
+    return buildSessionEnv(await host.workerEnv(), session, deps.home, deps.catalog());
   }
 
   async function resolveCommand(env: Record<string, string>) {
@@ -67,6 +70,7 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
       deps.settings()?.command ?? null,
       readPathVar(env),
       deps.platform,
+      spec.npmPackage ?? null,
     );
   }
 
@@ -113,10 +117,7 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
   async function readResult(turnId: string): Promise<CliTurnResult> {
     const files = outFiles(turnId);
     const [stdout, stderr] = await Promise.all([readText(files.out), readText(files.err)]);
-    switch (spec.output) {
-      case "claude-json":
-        return parseClaudeJsonOutput(stdout, stderr);
-    }
+    return parseCliOutput(spec.output, stdout, stderr);
   }
 
   async function runOpenCheck(session: SessionRecord, fresh: boolean): Promise<Set<string> | null> {
@@ -142,11 +143,7 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
         OPEN_CHECK_TIMEOUT_MS,
       );
       if (result.code === 0) {
-        switch (check.format) {
-          case "claude-agents-json":
-            open = parseClaudeAgentsJson(result.stdout);
-            break;
-        }
+        open = parseOpenCheckOutput(check.refPath, result.stdout);
       }
     } catch (error) {
       deps.logger.warn(`查 ${spec.label} 哪些会话被人开着失败：${messageOf(error)}`);
@@ -159,7 +156,7 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
     spec,
 
     async preflight(): Promise<void> {
-      await resolveCommand(stripAgentEnv(await host.workerEnv()));
+      await resolveCommand(stripAgentEnv(await host.workerEnv(), deps.catalog()));
     },
 
     async startTurn(input: StartTurnInput): Promise<StartedTurn> {
@@ -169,18 +166,15 @@ export function createCliDriver(deps: CliDriverDeps): AgentDriver {
       }
       const env = await sessionEnv(session);
       const command = await resolveCommand(env);
-      const extraArgs = [...(deps.settings()?.extraArgs ?? []), ...session.extraArgs];
-      const args = [
-        ...extraArgs,
-        ...buildCliTurnArgs(spec, {
-          isFirst: input.isFirst,
-          sessionRef: session.agentRef,
-          name: session.name,
-          prompt: input.prompt,
-          model: session.model,
-          cwd: session.cwd,
-        }),
-      ];
+      const args = buildCliTurnArgs(spec, {
+        isFirst: input.isFirst,
+        sessionRef: session.agentRef,
+        name: session.name,
+        prompt: input.prompt,
+        model: session.model,
+        cwd: session.cwd,
+        extraArgs: [...(deps.settings()?.extraArgs ?? []), ...session.extraArgs],
+      });
       const files = outFiles(turn.id);
       const spawned = await host.spawn({
         command,
