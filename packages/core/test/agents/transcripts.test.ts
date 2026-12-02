@@ -41,9 +41,27 @@ describe("parseTranscript", () => {
     ]);
   });
 
-  it("Codex：response_item 里的对话和工具调用，跳过 developer 和别的事件", () => {
+  it("Codex：response_item 里的对话和工具调用，跳过 developer、它自己插的 AGENTS.md 和环境信息、别的事件", () => {
     const entries = parseTranscript("codex-jsonl", [
       line({ type: "session_meta", payload: { id: "t" } }),
+      line({
+        type: "response_item",
+        timestamp: "t0",
+        payload: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "# AGENTS.md instructions for C:/x" }],
+        },
+      }),
+      line({
+        type: "response_item",
+        timestamp: "t0",
+        payload: {
+          type: "message",
+          role: "user",
+          content: [{ type: "input_text", text: "<environment_context>cwd</environment_context>" }],
+        },
+      }),
       line({
         type: "response_item",
         timestamp: "t1",

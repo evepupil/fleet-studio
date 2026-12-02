@@ -39,22 +39,23 @@ export function registerSessionsRoutes(
     streamSSE(c, async (stream) => {
       const sender = createSseSender(stream, { onDisconnect: (reason) => logger.warn(reason) });
       let seq = 0;
+      const throttle = createTrailingThrottle(SESSIONS_THROTTLE_MS, () => {
+        seq += 1;
+        sender.latest(SSE_EVENTS.sessions, () => ({ seq }));
+      });
+      // 先订阅再发第一条：发第一条期间的变化也会再推一次，不会漏
+      const unsubscribe = sessions.onChange(() => throttle.trigger());
       try {
         if (!(await sender.send(SSE_EVENTS.sessions, { seq }))) return;
-        const throttle = createTrailingThrottle(SESSIONS_THROTTLE_MS, () => {
-          seq += 1;
-          sender.latest(SSE_EVENTS.sessions, () => ({ seq }));
-        });
         const stopHeartbeat = startHeartbeat(sender);
-        const unsubscribe = sessions.onChange(() => throttle.trigger());
         try {
           await waitForAbort(stream);
         } finally {
-          unsubscribe();
-          throttle.dispose();
           stopHeartbeat();
         }
       } finally {
+        unsubscribe();
+        throttle.dispose();
         sender.dispose();
       }
     }),

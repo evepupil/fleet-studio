@@ -63,6 +63,12 @@
 
 用量有两个开关（设计会话 2026-12-02 核出来的）：`usage.cumulative`——报的是整条会话到现在的累计数（Codex、反重力命令行都是，第二轮起照抄就虚高），这一轮的 = 这次报的 − 上一轮报的，原始累计数存在轮次的 `reported_usage_json` 里备查（数据库版本 6）；`usage.inputIncludesCache`——报的输入已经含缓存读取（Codex），先减掉再合计，不然缓存读取算两遍。Claude Code 两个都不开。单测用的是测试服务里 Codex 五轮的真实累计数。
 
+### 3.2.1 工具里的完整记录在哪（M10）
+
+描述文件的 `transcript` 一项写会话在工具里的记录文件：`format`（`claude-jsonl`、`codex-jsonl`、`antigravity-jsonl` 三种之一）、`dir`（目录模板，可用 `~`、`{sessionRef}`、`{env:变量名|默认值}`，变量取这条会话记下的存档变量）、`file`（文件名，`*` 开头表示只对结尾）、`maxDepth`（往下找几层）。不写就是看板上读不到记录。三家现在的写法：Claude Code 在 `{env:CLAUDE_CONFIG_DIR|~/.claude}/projects` 下一层的 `<编号>.jsonl`；Codex 在 `{env:CODEX_HOME|~/.codex}/sessions` 下按日期分的三层里、名字以 `<编号>.jsonl` 结尾；反重力命令行在 `~/.gemini/antigravity-cli/brain/<编号>/.system_generated/logs/transcript.jsonl`（桌面端写在代码里，路径同理换成 `antigravity`）。
+
+整理规则在 `packages/core/src/agents/transcripts.ts`：只取文字，每段最多 4000 字；Claude Code 取 user / assistant 行和工具调用、结果；Codex 取 `response_item` 里的对话和工具调用、结果，跳过 developer 和它自己塞在开头的 AGENTS.md、环境信息；反重力取用户请求、模型回复和工具调用、送进来的消息（系统消息里 `content=` 后面的原话），钩子插的提示不要。2026-12-02 用测试服务里四家的真实会话核过（Claude Code 14 段、Codex 34 段、反重力命令行 24 段、桌面端 37 段）。
+
 ### 3.3 三家的接法（2026-12-02 实测）
 
 | | Claude Code | Codex 命令行 0.170.0 | 反重力命令行 agy 1.5.14 |
@@ -129,5 +135,6 @@
 | 日期 | 改动 |
 |---|---|
 | 2026-12-02 | 建立：描述文件和按描述读输出；Claude Code 挪进描述文件，新接 Codex 命令行、反重力命令行；手动登记和收件箱 |
+| 2026-12-02 | M10：描述文件加 `transcript`（工具里的完整记录在哪、哪种格式），三家都写上；Codex 的记录跳过它自己插的 AGENTS.md 和环境信息 |
 | 2026-12-02 | 用量修正：Codex、反重力命令行报的是累计数，改为按轮折算；Codex 输入去掉已含的缓存读取 |
 | 2026-12-02 | 评审后修正（10 条全改）：收件箱被顶替的安静退出、取消息和送达泵串行、断开的不再交；反重力命令行里登记能自动认出；描述文件按位置校验占位符；重读保留上一份；环境变量清理留最低清单；取 agent 信息失败不挡发送；npm 入口不许跑出包目录、全局目录只探测一次；续不上时报清楚 |

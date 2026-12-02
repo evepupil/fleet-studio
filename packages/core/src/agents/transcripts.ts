@@ -81,7 +81,10 @@ function fromClaude(value: Record<string, unknown>): TranscriptEntry[] {
   return result;
 }
 
-/** Codex：response_item 里的 message（user / assistant，跳过 developer）、工具调用和结果。 */
+/** Codex 自己插进对话开头的「用户消息」（2026-12-02 真实记录里看到的两种）。 */
+const CODEX_INJECTED_PREFIXES = ["# AGENTS.md instructions", "<environment_context>"];
+
+/** Codex：response_item 里的 message（user / assistant，跳过 developer 和它自己插的上下文）、工具调用和结果。 */
 function fromCodex(value: Record<string, unknown>): TranscriptEntry[] {
   if (get(value, "type") !== "response_item") {
     return [];
@@ -97,7 +100,12 @@ function fromCodex(value: Record<string, unknown>): TranscriptEntry[] {
     if (role !== "user" && role !== "assistant") {
       return [];
     }
-    return [entry(role, at, joinTextParts(get(payload, "content")))];
+    const text = joinTextParts(get(payload, "content"));
+    // Codex 把 AGENTS.md 和环境信息当成用户消息塞在每条会话开头，不是人说的
+    if (role === "user" && CODEX_INJECTED_PREFIXES.some((prefix) => text.startsWith(prefix))) {
+      return [];
+    }
+    return [entry(role, at, text)];
   }
   if (kind === "function_call" || kind === "custom_tool_call") {
     const input = get(payload, "arguments") ?? get(payload, "input");

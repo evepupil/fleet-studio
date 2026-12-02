@@ -1,4 +1,4 @@
-import { open, readdir, stat } from "node:fs/promises";
+import { open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import {
   type AgentSpec,
@@ -11,6 +11,12 @@ import {
 /** 记录文件太大时只读最后这么多字节（够看最近的几百段）。 */
 const TAIL_BYTES = 8 * 1024 * 1024;
 
+/**
+ * 工具给会话的编号只认字母、数字、下划线、点和连字符（各家实际都是 UUID 一类）。
+ * 编号会拼进目录模板，带斜杠或 `..` 的一律不读，免得读到约定目录以外去。
+ */
+const SAFE_REF = /^[A-Za-z0-9_.-]+$/;
+
 export interface TranscriptRead {
   /** 找到了记录文件 */
   found: boolean;
@@ -18,6 +24,8 @@ export interface TranscriptRead {
   truncated: boolean;
   entries: TranscriptEntry[];
 }
+
+const NOT_FOUND: TranscriptRead = { found: false, truncated: false, entries: [] };
 
 /**
  * 读会话在工具里的完整记录（需求 W6.3）：按 agent 描述里写的位置找到文件，读出来交给核心层整理。
@@ -28,21 +36,20 @@ export async function readSessionTranscript(
   session: SessionRecord,
   homeDir: string,
   limit: number,
+  /** 只读最后这么多字节；测试用小值 */
+  tailBytes = TAIL_BYTES,
 ): Promise<TranscriptRead> {
   const location = spec.transcript;
-  if (location === null || session.agentRef === null) {
-    return { found: false, truncated: false, entries: [] };
+  const ref = session.agentRef;
+  if (location === null || ref === null || !isSafeRef(ref)) {
+    return NOT_FOUND;
   }
-  const path = await findFile(location, session, homeDir);
+  const path = await findFile(location, ref, session, homeDir);
   if (path === null) {
-    return { found: false, truncated: false, entries: [] };
+    return NOT_FOUND;
   }
-  const { text, cut } = await readTail(path);
-  const lines = text.split(/\r?\n/);
-  if (cut) {
-    lines.shift(); // 从中间截断的第一行不完整
-  }
-  const all = parseTranscript(location.format, lines);
+  const { text, cut } = await readTail(path, tailBytes);
+  const all = parseTranscript(location.format, text.split(/\r?\n/));
   return {
     found: true,
     truncated: cut || all.length > limit,
@@ -50,12 +57,16 @@ export async function readSessionTranscript(
   };
 }
 
+export function isSafeRef(ref: string): boolean {
+  return SAFE_REF.test(ref) && ref !== "." && ref !== "..";
+}
+
 async function findFile(
   location: TranscriptLocation,
+  ref: string,
   session: SessionRecord,
   homeDir: string,
 ): Promise<string | null> {
-  const ref = session.agentRef ?? "";
   const dir = expandDir(location.dir, ref, session.agentEnv, homeDir);
   const pattern = location.file.split("{sessionRef}").join(ref);
   const endsWith = pattern.startsWith("*") ? pattern.slice(1) : null;
@@ -70,26 +81,20 @@ async function search(
   matches: (name: string) => boolean,
   depth: number,
 ): Promise<string | null> {
-  let names: string[];
+  let entries: Awaited<ReturnType<typeof readDirEntries>>;
   try {
-    names = (await readdir(dir)).sort().reverse();
+    entries = await readDirEntries(dir);
   } catch {
     return null;
   }
+  entries.sort((a, b) => (a.name < b.name ? 1 : a.name > b.name ? -1 : 0));
   const subdirs: string[] = [];
-  for (const name of names) {
-    const path = join(dir, name);
-    let isDir: boolean;
-    try {
-      isDir = (await stat(path)).isDirectory();
-    } catch {
-      continue;
+  for (const entry of entries) {
+    if (entry.isFile() && matches(entry.name)) {
+      return join(dir, entry.name);
     }
-    if (!isDir && matches(name)) {
-      return path;
-    }
-    if (isDir && depth > 0) {
-      subdirs.push(path);
+    if (entry.isDirectory() && depth > 0) {
+      subdirs.push(join(dir, entry.name));
     }
   }
   for (const sub of subdirs) {
@@ -99,6 +104,10 @@ async function search(
     }
   }
   return null;
+}
+
+function readDirEntries(dir: string) {
+  return readdir(dir, { withFileTypes: true });
 }
 
 /** 展开 ~、{sessionRef}、{env:变量名|默认值}（变量取这条会话记下的存档变量）。 */
@@ -119,14 +128,27 @@ export function expandDir(
   return withRef.startsWith("~") ? join(homeDir, withRef.slice(1)) : withRef;
 }
 
-async function readTail(path: string): Promise<{ text: string; cut: boolean }> {
+/**
+ * 读文件的最后一段。从中间截断时多读前面一个字节，丢掉第一个换行符之前的内容：
+ * 截在行中间就丢掉那半行，正好截在行首就只丢那个换行符，整行留着。
+ */
+async function readTail(path: string, tailBytes: number): Promise<{ text: string; cut: boolean }> {
   const handle = await open(path, "r");
   try {
     const size = (await handle.stat()).size;
-    const start = Math.max(0, size - TAIL_BYTES);
+    const cut = size > tailBytes;
+    const start = cut ? size - tailBytes - 1 : 0;
     const buffer = Buffer.alloc(size - start);
-    await handle.read(buffer, 0, buffer.length, start);
-    return { text: buffer.toString("utf8"), cut: start > 0 };
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    const bytes = buffer.subarray(0, bytesRead);
+    if (!cut) {
+      return { text: bytes.toString("utf8"), cut: false };
+    }
+    const firstBreak = bytes.indexOf(0x0a);
+    return {
+      text: firstBreak < 0 ? "" : bytes.subarray(firstBreak + 1).toString("utf8"),
+      cut: true,
+    };
   } finally {
     await handle.close();
   }
