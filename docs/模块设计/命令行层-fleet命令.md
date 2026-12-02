@@ -156,7 +156,16 @@
 
 `fleet session new` 的 `--agent` 改为可选（不写用角色文件里的默认），新增 `--workflow`；存档变量在没指定 agent 时把各家的都带上，由服务按选定的 agent 只留它自己的。
 
-### 5. 验证
+### 5. 手动登记与收件箱（M11）
+
+| 命令 | 做什么 |
+|---|---|
+| `fleet session register [--name] [--role] [--group] [--workflow] [--desc] [--agent] [--ref] [--cwd] [--project]` | 在人手动开的会话里运行，登记进名册，打印开场和挂收件箱的办法 |
+| `fleet inbox [--wait] [--from <自己>]` | 取发给自己的消息；`--wait` 没有就一直等，一次请求最多 50 秒、没等到接着挂；打印「[发送者 · 编号] 原话」和再挂一次的完整命令后退出 |
+
+认发送者、取存档变量时，各家用哪个环境变量改为先问服务（`GET /api/agents`，由描述文件定），命令行不再写死；`send`、`session new`、`session register`、`group new`、`inbox` 都多一次这个请求。
+
+### 6. 验证
 
 命令行层只做参数转发和排版，按测试守则不新写单测；原有测试照常通过。行为由 [服务层集成测试](服务层-会话与消息.md#5-验证方式) 和真实验证覆盖。
 
@@ -174,3 +183,4 @@
 | 2026-09-29 | 第三版界面（M7）：`fleet open` 改为打开任务看板 `/#/tasks` |
 | 2026-12-02 | 第四版（M8）：新增 `fleet sessions`、`fleet session`、`fleet messages`，`fleet send` 能给会话发消息，`--home` 可以写在子命令前面 |
 | 2026-12-02 | M9：新增 `fleet group new`、`fleet group roles`；`fleet session new` 的 `--agent` 可选、加 `--workflow` |
+| 2026-12-02 | M11：新增 `fleet session register`、`fleet inbox`；身份变量改从服务取 |
