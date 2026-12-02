@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { Outlet } from "react-router";
 import { useDataSource, useLiveInvalidation } from "@/api/queries";
+import { useSessionsLive } from "@/api/sessionQueries";
 import { AppSidebar } from "@/app/AppSidebar";
 import { ConnectionGate } from "@/app/ConnectionGate";
 import { ShellBanners } from "@/app/ShellBanners";
@@ -27,6 +28,7 @@ function AppShell() {
   const offline = connection === "lost" && everOpened;
 
   useLiveInvalidation();
+  useSessionsLive();
 
   useEffect(() => {
     initNow(dataSource);

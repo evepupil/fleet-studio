@@ -1,4 +1,5 @@
-// 看板验收用的最小调试协议客户端：启动无头 Edge，打开构建产物，截图、执行脚本。
+// 看板验收用的最小调试协议客户端：启动无头 Edge（Windows）或 Chrome（mac），打开构建产物，截图、执行脚本。
+// 浏览器路径也可以用环境变量 FLEET_BROWSER 指定。
 // 不起任何服务器：构建产物用相对路径引用资源，配合 --allow-file-access-from-files 直接用 file:// 打开。
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -9,6 +10,8 @@ import { pathToFileURL } from "node:url";
 const EDGE_CANDIDATES = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
   "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
 ];
 
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,8 +40,8 @@ async function fetchJson(url, attempts = 40) {
 
 /** 启动一个无头 Edge 并连上它的第一个页面 */
 export async function launchBrowser(port) {
-  const edge = EDGE_CANDIDATES.find((path) => existsSync(path));
-  if (!edge) throw new Error("找不到 Edge");
+  const edge = process.env.FLEET_BROWSER ?? EDGE_CANDIDATES.find((path) => existsSync(path));
+  if (!edge) throw new Error("找不到浏览器（Edge 或 Chrome），可用 FLEET_BROWSER 指定");
   const profile = mkdtempSync(join(tmpdir(), "fleet-ui-cdp-"));
   const child = spawn(
     edge,

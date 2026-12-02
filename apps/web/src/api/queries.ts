@@ -113,7 +113,7 @@ interface ThrottledInvalidation {
   cancel(): void;
 }
 
-function createThrottledInvalidation(
+export function createThrottledInvalidation(
   client: QueryClient,
   queryKey: QueryKey,
   intervalMs: number,

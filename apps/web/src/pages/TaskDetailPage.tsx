@@ -1,9 +1,10 @@
 import { ChevronRight } from "lucide-react";
-import { useCallback, useEffect } from "react";
+import { useCallback } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { CopyButton } from "@/components/CopyButton";
 import { ViewBar } from "@/components/ViewBar";
 import { WorkerDetail } from "@/features/worker/WorkerDetail";
+import { useEscapeBack } from "@/hooks/useEscapeBack";
 import { tasksPath, useViewStore } from "@/state/viewStore";
 
 export function TaskDetailPage() {
@@ -20,32 +21,7 @@ export function TaskDetailPage() {
     }
   }, [location.key, navigate, lastTasksView]);
 
-  useEffect(() => {
-    function handleKeyDown(event: KeyboardEvent): void {
-      if (event.key !== "Escape" || event.defaultPrevented) {
-        return;
-      }
-      if (
-        document.querySelector(
-          '[role="dialog"], [role="menu"], [data-radix-popper-content-wrapper]',
-        ) !== null
-      ) {
-        return;
-      }
-      const focusedElement = document.activeElement;
-      if (
-        focusedElement instanceof HTMLElement &&
-        (focusedElement.isContentEditable || focusedElement.matches("input, textarea, select"))
-      ) {
-        return;
-      }
-      // 弹层和编辑控件优先消费 Escape，只有页面本身获得按键时才执行回退。
-      goBack();
-    }
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [goBack]);
+  useEscapeBack(goBack);
 
   return (
     <>

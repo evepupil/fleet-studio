@@ -1,5 +1,5 @@
 // 第三版看板截图验收：场景、页面、视口和主题矩阵，并逐张检查页面级横向溢出。
-// 用法：构建完成后运行 node scripts/ui/shoot.mjs [标签]
+// 用法：构建完成后运行 node scripts/ui/shoot.mjs [标签]；只拍第四版会话三页：ONLY=sessions node scripts/ui/shoot.mjs [标签]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { distUrl, launchBrowser } from "./cdp.mjs";
@@ -29,6 +29,18 @@ const OTHER_PAGES = [
   { page: "board", hash: "#/tasks" },
   { page: "slots", hash: "#/slots" },
   { page: "overview", hash: "#/overview" },
+];
+const ONLY = process.env.ONLY ?? "all";
+// 演示数据里「检索改版」组所在项目的键（小写的项目目录，Windows 路径分隔符）
+const WIKI_KEY = ["c:", "code", "wiki-forge"].join(String.fromCharCode(92));
+const SESSION_PAGES = [
+  { page: "roster", hash: "#/sessions" },
+  {
+    page: "chat",
+    hash: `#/sessions/groups/${encodeURIComponent(WIKI_KEY)}/${encodeURIComponent("检索改版")}`,
+  },
+  { page: "session", hash: "#/sessions/sk4m9" },
+  { page: "transcript", hash: "#/sessions/sk4m9?tab=transcript" },
 ];
 const OVERFLOW_PROBE = `(() => {
   const clientWidth = document.documentElement.clientWidth;
@@ -131,6 +143,14 @@ function readyExpression(scenario, page) {
       scenario === "disabled"
         ? '!!document.querySelector("[data-all-disabled]") && document.querySelectorAll("[data-pool-row]").length === 4'
         : 'document.querySelectorAll("[data-pool-row]").length === 4',
+    roster:
+      scenario === "empty"
+        ? '!!document.querySelector("[data-empty]")'
+        : 'document.querySelectorAll("[data-session-row]").length === 6',
+    chat: 'document.querySelectorAll("[data-message]").length >= 10',
+    session:
+      '!!document.querySelector("[data-open-hint]") && document.querySelectorAll("[data-message]").length >= 5',
+    transcript: 'document.querySelectorAll("[data-entry]").length === 7',
     overview:
       scenario === "empty"
         ? '!!document.querySelector("[data-stats-empty]")'
@@ -217,139 +237,217 @@ async function setInput(selector, value) {
   if (!assigned) throw new Error(`无法设置受控输入框：${selector}`);
 }
 
-try {
-  for (const { page, hash } of BUSY_PAGES) {
+/** 第四版会话三页：繁忙场景五档宽度两种主题；空和断线场景两档宽度；再拍几张交互状态。 */
+async function shootSessions() {
+  for (const { page, hash } of SESSION_PAGES) {
     for (const theme of THEMES) {
       for (const { name: widthName } of WIDTHS) {
-        const ready = readyExpression("busy", page);
-        await capture("busy", page, hash, widthName, theme, ready);
+        await capture("busy", page, hash, widthName, theme, readyExpression("busy", page));
       }
     }
   }
-
-  for (const scenario of ["empty", "failure", "offline", "disabled"]) {
-    for (const { page, hash } of OTHER_PAGES) {
-      for (const theme of THEMES) {
-        for (const { name: widthName } of [WIDTHS[0], WIDTHS.at(-1)]) {
-          await capture(scenario, page, hash, widthName, theme, readyExpression(scenario, page));
-        }
+  for (const theme of THEMES) {
+    for (const { name: widthName } of [WIDTHS[0], WIDTHS.at(-1)]) {
+      await capture(
+        "empty",
+        "roster",
+        "#/sessions",
+        widthName,
+        theme,
+        readyExpression("empty", "roster"),
+      );
+      for (const { page, hash } of SESSION_PAGES.slice(0, 2)) {
+        await capture("offline", page, hash, widthName, theme, readyExpression("offline", page));
       }
     }
   }
-
+  const chat = SESSION_PAGES[1];
   for (const theme of THEMES) {
     await captureInteractive(
-      "interactive-search",
-      "board",
+      "interactive-long-message",
+      "chat",
       "busy",
-      "#/tasks",
+      chat.hash,
       1440,
       900,
       theme,
-      '!!document.querySelector("[data-search-trigger]")',
+      readyExpression("busy", "chat"),
       async () => {
-        await click("[data-search-trigger]");
-        await waitFor('!!document.querySelector("[data-search-dialog]")', "搜索弹窗打开");
+        await browser.evaluate(`${q("[data-message-toggle]")}.scrollIntoView({ block: "center" })`);
+        await click("[data-message-toggle]");
         await waitFor(
-          'document.querySelectorAll("[data-search-result]").length === 8',
-          "最近搜索结果加载",
+          'document.querySelector("[data-message-toggle]")?.getAttribute("aria-expanded") === "true"',
+          "长消息展开",
         );
-        const recent = await browser.evaluate(
-          `[...${qa("[data-search-result]")}].map((result) => result.getAttribute("data-search-result"))`,
-        );
-        await setInput("[data-search-input]", "评审");
-        await waitFor(
-          `(() => {
+      },
+    );
+    await captureInteractive(
+      "interactive-group-switch",
+      "chat",
+      "busy",
+      chat.hash,
+      1440,
+      900,
+      theme,
+      readyExpression("busy", "chat"),
+      async () => {
+        await click("[data-group-switch]");
+        await waitFor('!!document.querySelector("[data-group-option]")', "切组菜单打开");
+      },
+    );
+    await captureInteractive(
+      "interactive-pair",
+      "chat",
+      "busy",
+      `${chat.hash}?a=sq2w5&b=sk4m9`,
+      390,
+      844,
+      theme,
+      '!!document.querySelector("[data-pair-clear]") && document.querySelectorAll("[data-message]").length >= 5',
+      async () => {},
+    );
+  }
+}
+
+try {
+  await shootSessions();
+  if (ONLY !== "sessions") {
+    for (const { page, hash } of BUSY_PAGES) {
+      for (const theme of THEMES) {
+        for (const { name: widthName } of WIDTHS) {
+          const ready = readyExpression("busy", page);
+          await capture("busy", page, hash, widthName, theme, ready);
+        }
+      }
+    }
+
+    for (const scenario of ["empty", "failure", "offline", "disabled"]) {
+      for (const { page, hash } of OTHER_PAGES) {
+        for (const theme of THEMES) {
+          for (const { name: widthName } of [WIDTHS[0], WIDTHS.at(-1)]) {
+            await capture(scenario, page, hash, widthName, theme, readyExpression(scenario, page));
+          }
+        }
+      }
+    }
+
+    for (const theme of THEMES) {
+      await captureInteractive(
+        "interactive-search",
+        "board",
+        "busy",
+        "#/tasks",
+        1440,
+        900,
+        theme,
+        '!!document.querySelector("[data-search-trigger]")',
+        async () => {
+          await click("[data-search-trigger]");
+          await waitFor('!!document.querySelector("[data-search-dialog]")', "搜索弹窗打开");
+          await waitFor(
+            'document.querySelectorAll("[data-search-result]").length === 8',
+            "最近搜索结果加载",
+          );
+          const recent = await browser.evaluate(
+            `[...${qa("[data-search-result]")}].map((result) => result.getAttribute("data-search-result"))`,
+          );
+          await setInput("[data-search-input]", "评审");
+          await waitFor(
+            `(() => {
             const input = ${q("[data-search-input]")};
             const ids = [...${q("[data-search-dialog]")}.querySelectorAll("[data-search-result]")]
               .map((result) => result.getAttribute("data-search-result"));
             return input?.value === "评审" && ids.length > 0 && JSON.stringify(ids) !== ${JSON.stringify(JSON.stringify(recent))};
           })()`,
-          "评审搜索结果更新",
-        );
-      },
-    );
+            "评审搜索结果更新",
+          );
+        },
+      );
+
+      await captureInteractive(
+        "interactive-filter-submenu",
+        "list",
+        "busy",
+        "#/tasks/list",
+        1440,
+        900,
+        theme,
+        'document.querySelectorAll("[data-task-row]").length === 50',
+        async () => {
+          await click("[data-filter-trigger]");
+          await waitFor('!!document.querySelector("[role=menu]")', "筛选菜单打开");
+          await hoverElement(browser, dataEl("data-filter-field", "status"));
+          await waitFor(
+            'document.querySelectorAll("[role=menu]").length >= 2 && !!document.querySelector("[data-filter-option=\\"status:active\\"]")',
+            "状态二级菜单展开",
+          );
+        },
+      );
+
+      await captureInteractive(
+        "interactive-display-menu",
+        "board",
+        "busy",
+        "#/tasks",
+        1440,
+        900,
+        theme,
+        'document.querySelectorAll("[data-board-column]").length === 3',
+        async () => {
+          await click("[data-display-trigger]");
+          await waitFor('!!document.querySelector("[data-display-menu]")', "看板显示弹层打开");
+        },
+      );
+
+      await captureInteractive(
+        "interactive-failed-column",
+        "board",
+        "busy",
+        "#/tasks",
+        1440,
+        900,
+        theme,
+        '!!document.querySelector("[data-ended-row=\\"failed\\"]")',
+        async () => {
+          await click('[data-ended-row="failed"]');
+          await waitFor(
+            '!!document.querySelector("[data-board-column=\\"failed\\"]")',
+            "失败列展开",
+          );
+        },
+      );
+
+      await captureInteractive(
+        "interactive-disable-confirm",
+        "slots",
+        "busy",
+        "#/slots",
+        1440,
+        900,
+        theme,
+        'document.querySelectorAll("[data-pool-row]").length === 4',
+        async () => {
+          await click('[data-pool-toggle="glmf"]');
+          await waitFor('!!document.querySelector("[data-disable-dialog]")', "停用确认框打开");
+        },
+      );
+    }
 
     await captureInteractive(
-      "interactive-filter-submenu",
-      "list",
-      "busy",
-      "#/tasks/list",
-      1440,
-      900,
-      theme,
-      'document.querySelectorAll("[data-task-row]").length === 50',
-      async () => {
-        await click("[data-filter-trigger]");
-        await waitFor('!!document.querySelector("[role=menu]")', "筛选菜单打开");
-        await hoverElement(browser, dataEl("data-filter-field", "status"));
-        await waitFor(
-          'document.querySelectorAll("[role=menu]").length >= 2 && !!document.querySelector("[data-filter-option=\\"status:active\\"]")',
-          "状态二级菜单展开",
-        );
-      },
-    );
-
-    await captureInteractive(
-      "interactive-display-menu",
+      "interactive-sidebar-drawer",
       "board",
       "busy",
       "#/tasks",
-      1440,
-      900,
-      theme,
-      'document.querySelectorAll("[data-board-column]").length === 3',
+      390,
+      844,
+      "light",
+      '!!document.querySelector("[data-sidebar-toggle]")',
       async () => {
-        await click("[data-display-trigger]");
-        await waitFor('!!document.querySelector("[data-display-menu]")', "看板显示弹层打开");
-      },
-    );
-
-    await captureInteractive(
-      "interactive-failed-column",
-      "board",
-      "busy",
-      "#/tasks",
-      1440,
-      900,
-      theme,
-      '!!document.querySelector("[data-ended-row=\\"failed\\"]")',
-      async () => {
-        await click('[data-ended-row="failed"]');
-        await waitFor('!!document.querySelector("[data-board-column=\\"failed\\"]")', "失败列展开");
-      },
-    );
-
-    await captureInteractive(
-      "interactive-disable-confirm",
-      "slots",
-      "busy",
-      "#/slots",
-      1440,
-      900,
-      theme,
-      'document.querySelectorAll("[data-pool-row]").length === 4',
-      async () => {
-        await click('[data-pool-toggle="glmf"]');
-        await waitFor('!!document.querySelector("[data-disable-dialog]")', "停用确认框打开");
+        await click("[data-sidebar-toggle]");
+        await waitFor('!!document.querySelector("[data-nav-drawer]")', "侧栏抽屉打开");
       },
     );
   }
-
-  await captureInteractive(
-    "interactive-sidebar-drawer",
-    "board",
-    "busy",
-    "#/tasks",
-    390,
-    844,
-    "light",
-    '!!document.querySelector("[data-sidebar-toggle]")',
-    async () => {
-      await click("[data-sidebar-toggle]");
-      await waitFor('!!document.querySelector("[data-nav-drawer]")', "侧栏抽屉打开");
-    },
-  );
 } finally {
   writeOverflowReport();
   await browser.close();

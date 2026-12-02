@@ -12,18 +12,8 @@ import type {
 } from "@fleet/core";
 import { API_PATHS, DASHBOARD_TOKEN_META, SSE_EVENTS, TOKEN_HEADER } from "@fleet/core";
 import type { ConnectionState, DataSource, WorkerHandlers } from "./dataSource";
-
-const RECONNECT_DELAYS_SEC: readonly number[] = [1, 2, 4, 8, 10];
-const FALLBACK_DELAY_SEC = 10;
-
-function reconnectDelayMs(attempt: number): number {
-  const index = Math.min(attempt, RECONNECT_DELAYS_SEC.length - 1);
-  return (RECONNECT_DELAYS_SEC[index] ?? FALLBACK_DELAY_SEC) * 1000;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
+import { appendQuery, isRecord, reconnectDelayMs, requestJson } from "./http";
+import { liveSessionMethods } from "./liveSessions";
 
 function isMessageEvent(event: Event): event is MessageEvent<unknown> {
   return "data" in event;
@@ -181,52 +171,6 @@ function isPoolView(value: unknown): value is PoolView {
 
 function isPoolViews(value: unknown): value is PoolView[] {
   return Array.isArray(value) && value.every(isPoolView);
-}
-
-function appendQuery(path: string, query: object): string {
-  const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined) {
-      params.set(key, String(value));
-    }
-  }
-  const serialized = params.toString();
-  return serialized.length > 0 ? `${path}?${serialized}` : path;
-}
-
-async function requestError(response: Response): Promise<Error> {
-  const fallback = `请求失败（状态码 ${response.status}）`;
-  try {
-    const payload: unknown = await response.json();
-    if (isRecord(payload)) {
-      const { error } = payload;
-      if (isRecord(error)) {
-        const { message } = error;
-        if (typeof message === "string") {
-          return new Error(message);
-        }
-      }
-    }
-  } catch {
-    return new Error(fallback);
-  }
-  return new Error(fallback);
-}
-
-async function requestJson<T>(
-  url: string,
-  guard: (value: unknown) => value is T,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetch(url, init);
-  if (!response.ok) {
-    throw await requestError(response);
-  }
-  const payload: unknown = await response.json().catch(() => null);
-  if (!guard(payload)) {
-    throw new Error("返回的数据格式不对");
-  }
-  return payload;
 }
 
 function dashboardToken(): string | null {
@@ -431,5 +375,6 @@ export function createLiveDataSource(): DataSource {
     getProjects: () => requestJson(API_PATHS.projects, isProjects),
     setPoolEnabled,
     reorderPools,
+    ...liveSessionMethods,
   };
 }

@@ -1,6 +1,7 @@
 import {
   computeStats,
   type FleetConfig,
+  type MessageView,
   type PoolView,
   type ProjectInfo,
   type RunRecord,
@@ -21,6 +22,8 @@ import {
   type DemoScenarioName,
 } from "./scenarios";
 import { demoSummaries } from "./scheduling";
+import { findDemoSession, queryDemoMessages } from "./sessionQuery";
+import { buildDemoSessions, demoNewMessage } from "./sessions";
 import { queryDemoTasks } from "./taskQuery";
 
 /**
@@ -42,6 +45,13 @@ function delay(ms: number): Promise<void> {
 }
 
 const noop = (): void => undefined;
+
+declare global {
+  interface Window {
+    /** 演示数据的测试钩子：推一条新的会话消息（交互检查用，只在有会话的场景里有） */
+    __fleetDemoPushMessage?: () => void;
+  }
+}
 
 export function createDemoDataSource(name: DemoScenarioName): DataSource {
   const scenario: DemoScenario = buildDemoScenario(name);
@@ -69,6 +79,24 @@ export function createDemoDataSource(name: DemoScenarioName): DataSource {
 
   function summaries(): ReturnType<typeof demoSummaries> {
     return demoSummaries(config, workers, runs, nowMs);
+  }
+
+  // 第四版会话：名册固定，消息可以由测试钩子追加一条，追加后通知订阅者重新拉。
+  const demoSessions = buildDemoSessions(nowMs, name === "empty");
+  let sessionMessages: readonly MessageView[] = demoSessions.messages;
+  const sessionListeners = new Set<() => void>();
+  // 单测在 node 里跑，没有 window
+  if (demoSessions.sessions.length > 0 && typeof window !== "undefined") {
+    window.__fleetDemoPushMessage = () => {
+      const next = demoNewMessage(demoSessions.sessions, sessionMessages.length + 1, nowMs);
+      if (next === null) {
+        return;
+      }
+      sessionMessages = [...sessionMessages, next];
+      for (const listener of sessionListeners) {
+        listener();
+      }
+    };
   }
 
   return {
@@ -148,6 +176,48 @@ export function createDemoDataSource(name: DemoScenarioName): DataSource {
         throw new Error(`池不存在：${poolId}`);
       }
       return view;
+    },
+
+    subscribeSessions(onChange) {
+      sessionListeners.add(onChange);
+      return () => {
+        sessionListeners.delete(onChange);
+      };
+    },
+
+    async getSessions() {
+      await delay(QUERY_DELAY_MS);
+      return demoSessions.sessions;
+    },
+
+    async getSession(ref) {
+      await delay(QUERY_DELAY_MS);
+      const session = demoSessions.sessions.find((item) => item.id === ref || item.name === ref);
+      if (session === undefined) {
+        return null;
+      }
+      return {
+        session,
+        openHint: demoSessions.openHints.get(session.id) ?? "",
+        turns: session.lastTurn === null ? [] : [session.lastTurn],
+        messages: queryDemoMessages(sessionMessages, demoSessions.sessions, {
+          session: session.id,
+          limit: 20,
+        }),
+      };
+    },
+
+    async getMessages(query) {
+      await delay(QUERY_DELAY_MS);
+      return queryDemoMessages(sessionMessages, demoSessions.sessions, query);
+    },
+
+    async getTranscript(ref) {
+      await delay(QUERY_DELAY_MS);
+      const session = findDemoSession(demoSessions.sessions, ref);
+      return (
+        demoSessions.transcripts.get(session.id) ?? { found: false, truncated: false, entries: [] }
+      );
     },
 
     async reorderPools(poolIds: readonly string[]): Promise<PoolView[]> {

@@ -1,5 +1,6 @@
-import { Layers, LayoutDashboard, ListChecks } from "lucide-react";
+import { Layers, LayoutDashboard, ListChecks, MessagesSquare } from "lucide-react";
 import { Link, useLocation } from "react-router";
+import { useSessions } from "@/api/sessionQueries";
 import { ColorDot } from "@/components/ColorDot";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
@@ -22,6 +23,10 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
   const taskDetail = taskPath && pathname !== "/tasks" && pathname !== "/tasks/list";
   const projectPath = pathname === "/tasks" || pathname === "/tasks/list";
   const projects = snapshot?.projects ?? [];
+  const sessions = useSessions();
+  const busySessions = (sessions.data ?? []).filter(
+    (session) => session.removedAt === null && session.state === "busy",
+  ).length;
 
   return (
     <>
@@ -59,6 +64,27 @@ function SidebarBody({ onNavigate }: { onNavigate?: () => void }) {
               className="ml-auto font-mono text-12 text-fg-3 group-aria-[current=page]:text-fg-2"
             >
               {navCount}
+            </span>
+          ) : null}
+        </Link>
+        <Link
+          to="/sessions"
+          data-nav-item="sessions"
+          aria-current={pathname.startsWith("/sessions") ? "page" : undefined}
+          onClick={onNavigate}
+          className={NAV_ITEM_CLASS}
+        >
+          <MessagesSquare
+            aria-hidden="true"
+            className="size-4 shrink-0 text-fg-3 group-aria-[current=page]:text-fg-1"
+          />
+          <span className="truncate">会话</span>
+          {busySessions > 0 ? (
+            <span
+              data-nav-session-count
+              className="ml-auto font-mono text-12 text-fg-3 group-aria-[current=page]:text-fg-2"
+            >
+              {busySessions}
             </span>
           ) : null}
         </Link>
