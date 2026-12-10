@@ -22,7 +22,7 @@ node scripts/install-roles.mjs      # 把 roles/ 下的苦工提示词同步给 
 
 ## fleet 系列 skill
 
-主会话靠这几份 skill 学会怎么谈设计、怎么经 fleet 派活，源文件在 `skills/`：
+主会话靠这几份 skill 学会怎么谈设计、怎么经 fleet 派活、怎么和别的会话互发消息，源文件在 `skills/`：
 
 | skill | 干啥 |
 |---|---|
@@ -32,6 +32,7 @@ node scripts/install-roles.mjs      # 把 roles/ 下的苦工提示词同步给 
 | `fleet-ui-build` | 把界面从分层规格做成页面，带截图和交互验收工具 |
 | `fleet-review` | 按提交区间派评审、记进 `docs/review/`，以及照账修复、销账 |
 | `fleet-ops` | 维护调度站：服务、池子、角色、运行时、排障 |
+| `fleet-sessions` | 几条长期会话跨工具组成组、互发消息：建组、把自己登记进名册、发消息、挂着收回信、看记录、叫停 |
 
 - 安装会把被取代的旧 skill（pi-fleet、oc-fleet、fleet-build、ui-build、auto-delegate）挪进 `~/.fleet-studio/skill-backup/`；`node scripts/install-skills.mjs --uninstall` 删掉新的、挪回旧的。
 - `node scripts/install-skills.mjs --check` 查装上的和仓库里是否一致。改了 `skills/` 要重新安装，新开的会话才用上新版本。

@@ -28,6 +28,8 @@ const HELP_OPTION = /(--[a-z][a-z-]*)/g;
 const SKILL_MENTION = /\bfleet-[a-z][a-z-]*[a-z]\b/g;
 /** 带动作词的子命令：动作词必须出现在它的用法行里。 */
 const COMMANDS_WITH_ACTION = new Set(["pool", "daemon"]);
+/** 选项写在各个动作自己的 --help 里的子命令：查选项时把「子命令 动作 --help」也算上。 */
+const COMMANDS_WITH_ACTION_HELP = new Set(["session", "group"]);
 
 interface MarkdownFile {
   /** 相对仓库根目录，报错时给人看 */
@@ -171,6 +173,24 @@ describe("fleet 系列 skill 与命令行一致", () => {
         continue; // 子命令不存在的情况由上一条测试报告
       }
       const accepted = new Set([...optionsIn(help, HELP_OPTION), "--help"]);
+      const action = call.args.trim().split(/\s+/)[0] ?? "";
+      if (COMMANDS_WITH_ACTION_HELP.has(call.subcommand) && /^[a-z]+$/.test(action)) {
+        const key = `${call.subcommand} ${action}`;
+        let actionHelp = helpBySubcommand.get(key);
+        if (actionHelp === undefined) {
+          const deps = createFakeDeps();
+          const exitCode = await runFleetCli([call.subcommand, action, "--help"], deps);
+          if (exitCode !== EXIT_CODE.ok) {
+            problems.push(`${describeCall(call)}（不认识动作 ${action}）`);
+            continue;
+          }
+          actionHelp = deps.stdoutLines.join("\n");
+          helpBySubcommand.set(key, actionHelp);
+        }
+        for (const option of optionsIn(actionHelp, HELP_OPTION)) {
+          accepted.add(option);
+        }
+      }
       for (const option of optionsIn(call.args, OPTION)) {
         if (!accepted.has(option)) {
           problems.push(`${describeCall(call)}（不认识 ${option}）`);

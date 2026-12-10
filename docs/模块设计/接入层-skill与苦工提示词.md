@@ -1,6 +1,6 @@
 # 接入层 · skill 与苦工提示词
 
-> 模块定位：注入模型上下文的两类规矩——教主会话怎么谈设计、怎么经 fleet 派活的六份 skill，和苦工的六个角色提示词；以及把它们装进宿主的脚本 · 对应代码：`skills/`、`roles/`、`scripts/install-skills.mjs`、`scripts/install-roles.mjs`、`packages/cli/test/skills.test.ts` · 所属里程碑：[M4 fleet 系列 skill 与苦工提示词](../roadmap.md#m4)、[M5 第二版底座](../roadmap.md#m5) · 状态：进行中（skill 已装到 Claude Code、苦工提示词已切到仓库，等用户试用；2026-09-25 已装到 Codex，等在 Codex 里实测）· 最近更新：2026-09-28
+> 模块定位：注入模型上下文的两类规矩——教主会话怎么谈设计、怎么经 fleet 派活、怎么和别的会话互发消息的七份 skill，和苦工的六个角色提示词；以及把它们装进宿主的脚本 · 对应代码：`skills/`、`roles/`、`scripts/install-skills.mjs`、`scripts/install-roles.mjs`、`packages/cli/test/skills.test.ts` · 所属里程碑：[M4 fleet 系列 skill 与苦工提示词](../roadmap.md#m4)、[M5 第二版底座](../roadmap.md#m5) · 状态：进行中（skill 已装到 Claude Code、苦工提示词已切到仓库，等用户试用；2026-09-25 已装到 Codex，等在 Codex 里实测）· 最近更新：2026-12-10
 
 ## 1. 职责与边界
 
@@ -22,6 +22,7 @@
 | `fleet-ui-build` | 前端从分层规格到页面，含模板和截图验收工具 | ui-build |
 | `fleet-review` | 按提交区间派评审苦工、判真伪、记进 `docs/review/`；反过来照账派修复、销账 | 全局规范里「Review 工程化」一节（原先没有对应 skill） |
 | `fleet-ops` | 维护调度站：服务、池子、角色、运行时、排障；pi 和 opencode 各一份参考 | pi-fleet、oc-fleet 里只跟 pi、opencode 有关的部分 |
+| `fleet-sessions` | 几条长期会话跨工具组成组、互发消息：看名册、一句话建组、把自己这个窗口登记进去再建对方、发消息、后台挂收件箱、看两条会话之间的记录、叫停，以及反重力桌面端等几件会碰到的事。只写用法，不规定消息格式、不加限制 | 新写（2026-12-10）。用户自己开的会话在登记之前不知道有会话这套命令；内容取自 README「会话和组怎么用」和各命令的 `--help`，规矩见[会话角色与工作流](接入层-会话角色与工作流.md)、[agent 描述文件与手动登记](接入层-agent描述文件与手动登记.md) |
 
 ```text
 fleet-discuss（谈设计，产出 docs/ 下的设计文档）
@@ -32,9 +33,10 @@ fleet-dispatch（基础：怎么派、怎么验、怎么记）
  ├─ fleet-ui-build（做界面）
  └─ fleet-review（评审与销账）
 fleet-ops（通道和运行时，维护时用）
+fleet-sessions（长期会话的名册、组、互发消息，和派苦工是两回事）
 ```
 
-怎么看：先用 fleet-discuss 把设计谈定；开发、做界面、评审三套流程都站在 fleet-dispatch 的派活规矩上；fleet-ops 只在维护调度站时用。
+怎么看：先用 fleet-discuss 把设计谈定；开发、做界面、评审三套流程都站在 fleet-dispatch 的派活规矩上；fleet-ops 只在维护调度站时用；fleet-sessions 管长期会话之间的协作，不依赖前面几份。
 
 数据流：`skills/<名字>/` 是唯一源文件 → `node scripts/install-skills.mjs` 复制到宿主的 skill 目录（Claude Code 是 `~/.claude/skills/`，Codex 是 `~/.codex/skills/`），每份里放一个标记文件 `.fleet-studio-skill.json` → 宿主新开会话时按 description 挑 skill 加载进主会话的上下文 → 主会话照着用 `fleet` 命令派活。
 
@@ -83,12 +85,12 @@ fleet-ops（通道和运行时，维护时用）
 
 ## 4. 当前实现
 
-- 六份 skill 的正文。fleet-discuss 附五份参考：各类设计文档的格式、功能发散维度、常见页面、常见区块、前端定方向的做法。fleet-project-build 补上代码与文档规矩（严格模式、按职责拆目录、核心逻辑必须单测、模块文档同步、roadmap 完成的依据）；fleet-ui-build 补上界面实现与文案的硬规矩。fleet-ui-build 带上原 ui-build 的参考、模板和六个验收工具。相对旧版的改动：派活处都指向 fleet 命令；修复任务书的回报格式对齐修复角色；截图工具关浏览器时按进程树整棵结束（搬了本仓库截图脚本 2026-09-24 的修法，旧版只结束主进程，会留下孤儿进程占着档案目录）；工具代码按本仓库的格式规则整理过。
+- 七份 skill 的正文（第七份 fleet-sessions 是 2026-12-10 加的，只有一份 SKILL.md）。fleet-discuss 附五份参考：各类设计文档的格式、功能发散维度、常见页面、常见区块、前端定方向的做法。fleet-project-build 补上代码与文档规矩（严格模式、按职责拆目录、核心逻辑必须单测、模块文档同步、roadmap 完成的依据）；fleet-ui-build 补上界面实现与文案的硬规矩。fleet-ui-build 带上原 ui-build 的参考、模板和六个验收工具。相对旧版的改动：派活处都指向 fleet 命令；修复任务书的回报格式对齐修复角色；截图工具关浏览器时按进程树整棵结束（搬了本仓库截图脚本 2026-09-24 的修法，旧版只结束主进程，会留下孤儿进程占着档案目录）；工具代码按本仓库的格式规则整理过。
 - 六份角色提示词在 `roles/`；默认配置的六个角色都写成 `builtin:roles/<角色>.md`。本机已有的 `~/.fleet-studio/config.json` 同样改好，改之前的原样备份在 `config.json.bak-20260924-roles`。
 - 本机配置的池只配 pi（撤掉 opencode 前的备份 `config.json.bak-20260924-no-opencode`），收集角色已加（加之前的备份 `config.json.bak-20260924-collector`）。Codex 已装六份新 skill（2026-09-25）；旧的 pi-fleet、fleet-build、auto-delegate 在 `~/.fleet-studio/skill-backup/2026-09-25T06-45-28-087Z/codex/`，更早挪走的 oc-fleet 在 `~/.fleet-studio/skill-backup/2026-09-24T08-08-37-887Z/codex/`，`node scripts/install-skills.mjs --uninstall --target codex` 挪回最近一次。
 - `scripts/install-skills.mjs`：默认装 Claude Code，`--target codex|all` 装 Codex 或两边；`--check` 只报告差异，有差异退出码 1；`--uninstall` 删掉本脚本装的、挪回最近一次备份的旧 skill。退役名单：pi-fleet、oc-fleet、fleet-build、ui-build、auto-delegate。宿主目录认 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`，备份目录认 `FLEET_HOME`。
 - `scripts/install-roles.mjs`：一条命令同步两处：生成 opencode 的三个 agent，把全部提示词原样复制到 pi 的角色目录；`--check`、`--uninstall` 同上，只处理仓库里有的角色，目录里别的文件不动。agent 目录认 `XDG_CONFIG_HOME`。开头声明里的字符串一律写成 JSON 字符串，它同时是合法的 YAML 写法。
-- `packages/cli/test/skills.test.ts`：6 个测试，从 skill 的代码块和行内代码里取出全部 `fleet <子命令> ...` 用例，逐个对照 `fleet --help`、`fleet <子命令> --help` 的输出。`packages/core/test/config/defaults.test.ts` 核对六个角色都指向仓库提示词、文件都在。
+- `packages/cli/test/skills.test.ts`：6 个测试，从 skill 的代码块和行内代码里取出全部 `fleet <子命令> ...` 用例，逐个对照 `fleet --help`、`fleet <子命令> --help` 的输出；`session`、`group` 的选项写在各个动作自己的帮助里，查这两个时把 `fleet <子命令> <动作> --help` 也算上，动作不存在同样报出来。`packages/core/test/config/defaults.test.ts` 核对六个角色都指向仓库提示词、文件都在。
 - 为了让一致性检查能统一跑 `--help`，顺带修了 `fleet daemon --help` 报「未知的 daemon 子命令」（见 [fleet 命令](命令行层-fleet命令.md) 改动历史）。
 
 ## 5. 验证方式
@@ -143,3 +145,4 @@ fleet-ops（通道和运行时，维护时用）
 | 2026-09-25 | 六份 skill 装到 Codex，旧的 pi-fleet、fleet-build、auto-delegate 挪进备份；fleet-discuss 写明 Codex 里出图工具叫 g2i、没有 archify 就画文字图 |
 | 2026-09-25 | 第二版：fleet-dispatch、fleet-ops、fleet-ui-build 去掉默认池说法，写明优先级、停用、公共排队和只清理原始输出 |
 | 2026-09-28 | 去掉三处引导写死断言的地方：需求设计模板的「这一版不做什么」一节、界面规格参考和模板里「资料站明确写不做滚动入场、不做数字滚动」的要求、fleet-discuss 里「没有 archify 就只画文字图」 |
+| 2026-12-10 | 新增第七份 skill fleet-sessions：教会话用名册、组、互发消息这套命令（用户反馈自己开的 AI 会话不会用）；一致性测试对 `session`、`group` 加查各动作的帮助；已装到 Claude Code |
